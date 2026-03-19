@@ -1,0 +1,40 @@
+# [Unity Standard .gitignore]
+
+# [Temporary / System]
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]serSettings/
+
+# [Memory Captures]
+/[Mm]emoryCaptures/
+
+# [Visual Studio]
+[Aa]ssembly-CSharp.csproj
+[Aa]ssembly-CSharp-Editor.csproj
+[Aa]ssembly-CSharp-firstpass.csproj
+[Aa]ssembly-CSharp-Editor-firstpass.csproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.IDB
+*.VC.db
+
+# [Others]
+.DS_Store
+sysinfo.txt
+*.apk
+*.unitypackage
+~*
+.vscode/
