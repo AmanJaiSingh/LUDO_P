@@ -12,6 +12,132 @@ public class LudoSetupTool : EditorWindow
     // ─── SAFE TARGETED TOOLS ────────────────────────────────────────────────
     // These NEVER reset the whole scene. They only touch the specific element.
 
+    [MenuItem("Ludo/Safe - Redesign Player Profiles")]
+    public static void RedesignPlayerProfiles()
+    {
+        knob  = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
+        uiSpr = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+
+        var ludoCan = GameObject.Find("LudoCanvas");
+        if (ludoCan == null) { Debug.LogError("LudoCanvas not found!"); return; }
+
+        var gm = Object.FindObjectOfType<GameManager>();
+
+        Color[] pc = { Red(), Green(), Yellow(), Blue() };
+        // Profile names match the index: 0=Red,1=Green,2=Yellow,3=Blue
+        string[] hudNames = { "P1_HUD", "P2_HUD", "P3_HUD", "P4_HUD" };
+
+        var newLabels = new TMPro.TextMeshProUGUI[4];
+
+        for (int i = 0; i < 4; i++)
+        {
+            // Find and WIPE the old profile panel
+            var oldHud = ludoCan.transform.Find(hudNames[i]);
+            if (oldHud) Object.DestroyImmediate(oldHud.gameObject);
+
+            // ── Card root ───────────────────────────────────────────────────
+            var card = new GameObject(hudNames[i], typeof(RectTransform));
+            card.transform.SetParent(ludoCan.transform, false);
+            var cardRt = card.GetComponent<RectTransform>();
+            cardRt.anchorMin = cardRt.anchorMax = cardRt.pivot = new Vector2(0.5f, 0.5f);
+            cardRt.sizeDelta = new Vector2(210, 92);
+
+            // Restore position to match original layout (same as SetupGame positions)
+            Vector2[] positions = {
+                new Vector2(-370, 760),    // P1 Red   — top-left
+                new Vector2( 370, 760),    // P2 Green — top-right
+                new Vector2( 370, -575),   // P3 Yellow— bottom-right
+                new Vector2(-370, -575),   // P4 Blue  — bottom-left
+            };
+            cardRt.anchoredPosition = positions[i];
+
+            // ── Coloured glow rim (outermost) ───────────────────────────────
+            var rim = new GameObject("Rim", typeof(RectTransform));
+            rim.transform.SetParent(card.transform, false);
+            var rimRt = rim.GetComponent<RectTransform>(); Stretch(rimRt);
+            rimRt.offsetMin = new Vector2(-3, -3); rimRt.offsetMax = new Vector2(3, 3);
+            var rimImg = rim.AddComponent<Image>(); rimImg.sprite = uiSpr;
+            rimImg.type = Image.Type.Sliced;
+            rimImg.color = new Color(pc[i].r, pc[i].g, pc[i].b, 0.9f);
+            rim.transform.SetAsFirstSibling();
+
+            // ── Dark glass body ─────────────────────────────────────────────
+            var body = new GameObject("Body", typeof(RectTransform));
+            body.transform.SetParent(card.transform, false);
+            var bodyRt = body.GetComponent<RectTransform>(); Stretch(bodyRt);
+            var bodyImg = body.AddComponent<Image>(); bodyImg.sprite = uiSpr;
+            bodyImg.type = Image.Type.Sliced;
+            bodyImg.color = new Color(0.04f, 0.06f, 0.12f, 0.92f);
+            var sdw = body.AddComponent<Shadow>();
+            sdw.effectDistance = new Vector2(0, -5); sdw.effectColor = new Color(0, 0, 0, 0.5f);
+
+            // ── Inner highlight strip (subtle top edge) ──────────────────────
+            var hi = new GameObject("Highlight", typeof(RectTransform));
+            hi.transform.SetParent(card.transform, false);
+            var hiRt = hi.GetComponent<RectTransform>();
+            hiRt.anchorMin = new Vector2(0, 1); hiRt.anchorMax = new Vector2(1, 1);
+            hiRt.pivot = new Vector2(0.5f, 1); hiRt.sizeDelta = new Vector2(0, 2);
+            hiRt.offsetMin = new Vector2(6, -2); hiRt.offsetMax = new Vector2(-6, 0);
+            hi.AddComponent<Image>().color = new Color(1, 1, 1, 0.12f);
+
+            // ── Avatar circle ────────────────────────────────────────────────
+            var av = new GameObject("Avatar", typeof(RectTransform));
+            av.transform.SetParent(card.transform, false);
+            var avRt = av.GetComponent<RectTransform>();
+            avRt.anchorMin = avRt.anchorMax = new Vector2(0, 0.5f);
+            avRt.pivot = new Vector2(0.5f, 0.5f);
+            avRt.anchoredPosition = new Vector2(36, 0);
+            avRt.sizeDelta = new Vector2(58, 58);
+            // Outer ring
+            var avRingImg = av.AddComponent<Image>(); avRingImg.sprite = knob;
+            avRingImg.color = new Color(pc[i].r, pc[i].g, pc[i].b, 1f);
+            av.AddComponent<Shadow>().effectDistance = new Vector2(2, -2);
+            // Inner fill (slightly smaller, darker shade of color)
+            var avInner = new GameObject("Fill", typeof(RectTransform));
+            avInner.transform.SetParent(av.transform, false);
+            var avInRt = avInner.GetComponent<RectTransform>();
+            avInRt.anchorMin = avInRt.anchorMax = new Vector2(0.5f, 0.5f);
+            avInRt.pivot = new Vector2(0.5f, 0.5f);
+            avInRt.sizeDelta = new Vector2(44, 44);
+            var avInImg = avInner.AddComponent<Image>(); avInImg.sprite = knob;
+            avInImg.color = new Color(pc[i].r * 0.55f, pc[i].g * 0.55f, pc[i].b * 0.55f, 1f);
+
+            // ── Player name label ────────────────────────────────────────────
+            var lbl = new GameObject("NameLabel", typeof(RectTransform));
+            lbl.transform.SetParent(card.transform, false);
+            var lblRt = lbl.GetComponent<RectTransform>();
+            lblRt.anchorMin = new Vector2(0, 0); lblRt.anchorMax = new Vector2(1, 1);
+            lblRt.offsetMin = new Vector2(72, 0); lblRt.offsetMax = new Vector2(-6, 0);
+            var lblT = lbl.AddComponent<TMPro.TextMeshProUGUI>();
+            lblT.text = "Player " + (i + 1);
+            lblT.fontSize = 36;
+            lblT.fontStyle = TMPro.FontStyles.Bold;
+            lblT.color = Color.white;
+            lblT.alignment = TMPro.TextAlignmentOptions.Left;
+            lbl.AddComponent<Shadow>().effectDistance = new Vector2(1, -1);
+
+            newLabels[i] = lblT;
+
+            // ── Wire to GameManager.profilePanels ────────────────────────────
+            if (gm != null)
+            {
+                if (gm.profilePanels != null && i < gm.profilePanels.Length)
+                    gm.profilePanels[i] = bodyImg;
+            }
+
+            EditorUtility.SetDirty(card);
+        }
+
+        // Wire labels into GameManager
+        if (gm != null)
+        {
+            gm.profileNameLabels = newLabels;
+            EditorUtility.SetDirty(gm);
+        }
+
+        Debug.Log("✅ Player profiles redesigned (premium glass+avatar)! Labels wired to GameManager.");
+    }
+
     // [MenuItem("Ludo/Safe - Update Game Background Only")]
     public static void UpdateGameBgOnly()
     {

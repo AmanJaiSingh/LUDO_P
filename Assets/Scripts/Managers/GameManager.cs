@@ -37,6 +37,7 @@ public class GameManager : MonoBehaviour
     public Image[] profilePanels;
     public Image[] homeBaseOverlays;  // 0=Red, 1=Green, 2=Yellow, 3=Blue
     public DiceController[] diceControllers; // 4 dice
+    public TMPro.TextMeshProUGUI[] profileNameLabels; // 0=Red,1=Green,2=Yellow,3=Blue
 
     public bool isVsComputerMode = false;
     public string computerColor = "";
@@ -111,7 +112,15 @@ public class GameManager : MonoBehaviour
             int idx = GetColorIndex(c);
             if (idx >= 0 && profilePanels != null && idx < profilePanels.Length && profilePanels[idx] != null)
             {
-                profilePanels[idx].gameObject.SetActive(isActive);
+                // Hide the whole card root (parent of the Body image), not just the body
+                var cardRoot = profilePanels[idx].transform.parent;
+                var target = (cardRoot != null) ? cardRoot.gameObject : profilePanels[idx].gameObject;
+                target.SetActive(isActive);
+            }
+            // Also hide/show the name label
+            if (idx >= 0 && profileNameLabels != null && idx < profileNameLabels.Length && profileNameLabels[idx] != null)
+            {
+                profileNameLabels[idx].gameObject.SetActive(isActive);
             }
             // Also show/hide the dice for this player
             if (idx >= 0 && diceControllers != null && idx < diceControllers.Length && diceControllers[idx] != null)
@@ -121,6 +130,25 @@ public class GameManager : MonoBehaviour
                 if (diceParent != null) diceParent.gameObject.SetActive(isActive);
                 else diceControllers[idx].gameObject.SetActive(isActive);
             }
+        }
+
+        // Set player name labels (Player 1..4, or You/AI in Vs Computer)
+        int slotNum = 1;
+        string[] colorOrder = { "RED", "GREEN", "YELLOW", "BLUE" };
+        for (int ci = 0; ci < colorOrder.Length; ci++)
+        {
+            bool active = activePlayers.Contains(colorOrder[ci]);
+            if (profileNameLabels != null && ci < profileNameLabels.Length && profileNameLabels[ci] != null)
+            {
+                if (!active) { slotNum++; continue; }
+                if (isVsComputerMode && colorOrder[ci] == computerColor)
+                    profileNameLabels[ci].text = "AI";
+                else if (isVsComputerMode)
+                    profileNameLabels[ci].text = "You";
+                else
+                    profileNameLabels[ci].text = "Player " + slotNum;
+            }
+            if (active) slotNum++;
         }
 
         UpdateUI();
@@ -405,6 +433,15 @@ public class GameManager : MonoBehaviour
 
     void ApplyStackingOffsets()
     {
+        // Pre-computed compact offsets so stacked pawns stay inside their tile.
+        // Up to 4 pawns on the same tile, each shifted by at most ±11 pixels.
+        Vector3[][] stackLayouts = {
+            new Vector3[]{ Vector3.zero },                                                                        // 1 pawn
+            new Vector3[]{ new Vector3(-10, 8, 0),  new Vector3(10, -8, 0) },                                   // 2 pawns
+            new Vector3[]{ new Vector3(-10, 10, 0), new Vector3(10, 10, 0),  new Vector3(0, -10, 0) },          // 3 pawns
+            new Vector3[]{ new Vector3(-10, 9, 0),  new Vector3(10, 9, 0),   new Vector3(-10,-9,0), new Vector3(10,-9,0) }, // 4 pawns
+        };
+
         var groups = new Dictionary<Vector3, List<(string,int)>>();
         foreach(var c in activePlayers) {
             var path=GetPath(c); var steps=GetAllSteps(c);
@@ -418,19 +455,17 @@ public class GameManager : MonoBehaviour
         }
         
         foreach(var g in groups) {
-            bool isStacked = g.Value.Count > 1;
+            int count = Mathf.Min(g.Value.Count, 4);
+            var offsets = stackLayouts[count - 1];
             for(int i=0;i<g.Value.Count;i++) {
                 var (c,idx) = g.Value[i]; var tok = GetToken(c,idx);
                 if (tok) {
                     var rt = tok.GetComponent<RectTransform>();
-                    if (isStacked) {
-                        // Coin stacking: slightly scale down, offset diagonally up/right
-                        rt.localScale = Vector3.one * 0.85f;
-                        Vector3 stackOffset = new Vector3(4f * i, 6f * i, 0); 
-                        tok.transform.position = GetPath(c)[GetStepVal(c,idx)-1].transform.position + stackOffset;
-                        tok.transform.SetAsLastSibling(); // Ensure higher tokens render on top
+                    if (count > 1) {
+                        rt.localScale = Vector3.one * 0.82f;
+                        tok.transform.position = GetPath(c)[GetStepVal(c,idx)-1].transform.position + offsets[Mathf.Min(i, offsets.Length-1)];
+                        tok.transform.SetAsLastSibling();
                     } else {
-                        // Single token: normal scale, centered
                         rt.localScale = Vector3.one;
                         tok.transform.position = GetPath(c)[GetStepVal(c,idx)-1].transform.position;
                     }
