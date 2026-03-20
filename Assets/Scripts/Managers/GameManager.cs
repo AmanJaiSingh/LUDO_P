@@ -33,9 +33,9 @@ public class GameManager : MonoBehaviour
     static readonly HashSet<(int,int)> SafeTiles = new HashSet<(int,int)> { (1,6),(13,8),(8,1),(6,13),(2,6),(6,2),(12,8),(8,12) };
 
     [Header("UI References")]
-    public TextMeshProUGUI statusText, instructionText;
     public Button fullScreenRollButton;
     public Image[] profilePanels;
+    public Image[] homeBaseOverlays;  // 0=Red, 1=Green, 2=Yellow, 3=Blue
     public DiceController diceController;
 
     private string[] activePlayers = { "RED", "YELLOW" };
@@ -95,14 +95,14 @@ public class GameManager : MonoBehaviour
         consecutiveSixes = (roll == 6) ? consecutiveSixes + 1 : 0;
         
         if (consecutiveSixes == 3) { 
-            consecutiveSixes = 0; statusText.text = "3 Sixes!"; Invoke(nameof(NextTurn), 1.2f); return; 
+            consecutiveSixes = 0; Invoke(nameof(NextTurn), 1.2f); return; 
         }
         
         if (!AnyValidMove(playerTurn, roll)) { 
-            statusText.text = $"{playerTurn}: No moves!"; Invoke(nameof(NextTurn), 1.2f); return; 
+            Invoke(nameof(NextTurn), 1.2f); return; 
         }
 
-        statusText.text = $"{playerTurn} rolled {roll}!"; instructionText.text = "Tap a token";
+        // Player must now tap a token
         waitingForTokenClick = true;
         if(fullScreenRollButton) fullScreenRollButton.GetComponent<Image>().raycastTarget = false;
     }
@@ -119,7 +119,7 @@ public class GameManager : MonoBehaviour
         }
         if (resolved < 0) return;
 
-        waitingForTokenClick = false; instructionText.text = "";
+        waitingForTokenClick = false;
         ref int steps = ref GetSteps(color, resolved); var token = GetToken(color, resolved);
         int count = (steps==0 && diceResult==6) ? 1 : diceResult;
         int dStart = (steps==0 && diceResult==6) ? 0 : steps;
@@ -166,31 +166,38 @@ public class GameManager : MonoBehaviour
     void UpdateUI()
     {
         waitingForTokenClick = false;
-        if(statusText) statusText.text = $"{playerTurn}'s Turn";
-        if(instructionText) instructionText.text = "Tap to Roll";
         if(fullScreenRollButton) fullScreenRollButton.GetComponent<Image>().raycastTarget = true;
-        
-        foreach(var c in activeGlows) if(c!=null) StopCoroutine(c);
+
+        // Stop all previous glow/blink coroutines
+        foreach(var c in activeGlows) if(c != null) StopCoroutine(c);
         activeGlows.Clear();
 
-        if(profilePanels!=null) {
-            for (int i = 0; i < profilePanels.Length; i++) {
-                if (profilePanels[i] != null && profilePanels[i].gameObject.activeSelf) {
-                    bool isTurn = playerTurn == GetColorFromIndex(i);
-                    profilePanels[i].color = new Color(1,1,1, isTurn?0.25f:0.1f);
-                    if(isTurn) activeGlows.Add(StartCoroutine(PulseGlow(profilePanels[i])));
+        // Profile panel highlight
+        if(profilePanels != null)
+            for(int i=0; i<profilePanels.Length; i++)
+                if(profilePanels[i] && profilePanels[i].gameObject.activeSelf)
+                    profilePanels[i].color = new Color(1,1,1, playerTurn == GetColorFromIndex(i) ? 0.45f : 0.05f);
+
+        // Home base slow blink — only the active player's home glows
+        if(homeBaseOverlays != null)
+            for(int i=0; i<homeBaseOverlays.Length; i++)
+                if(homeBaseOverlays[i] && homeBaseOverlays[i].gameObject.activeSelf) {
+                    bool mine = playerTurn == GetColorFromIndex(i);
+                    var c = homeBaseOverlays[i].color;
+                    homeBaseOverlays[i].color = new Color(c.r, c.g, c.b, 0); // start transparent
+                    if(mine) activeGlows.Add(StartCoroutine(BlinkHomeBase(homeBaseOverlays[i])));
                 }
-            }
-        }
     }
 
-    IEnumerator PulseGlow(Image img)
+    IEnumerator BlinkHomeBase(Image img)
     {
         float t = 0;
-        while(true) {
-            t += Time.deltaTime * 2f;
-            float alpha = 0.25f + Mathf.Sin(t) * 0.15f;
-            img.color = new Color(1, 1, 1, alpha);
+        var c = img.color;
+        while(true){
+            t += Time.deltaTime * 4f;  // fast pulse speed
+            // Pulse between 0.15 and 0.5 alpha
+            float a = 0.15f + (Mathf.Sin(t) * 0.5f + 0.5f) * 0.35f;
+            img.color = new Color(c.r, c.g, c.b, a);
             yield return null;
         }
     }
@@ -207,7 +214,7 @@ public class GameManager : MonoBehaviour
                 var tile = mPath[mSteps[m]-1]; if(SafeTiles.Contains(TileCoord(tile))) continue;
                 for(int o=0;o<4;o++) {
                     if(oSteps[o]>0 && oSteps[o]<=oPath.Count && Vector3.Distance(tile.transform.position, oPath[oSteps[o]-1].transform.position)<0.05f) {
-                        ResetToken(opp, o); statusText.text = "CAPTURED!"; diceResult=6;
+                        ResetToken(opp, o); diceResult=6;
                     }
                 }
             }
@@ -248,7 +255,7 @@ public class GameManager : MonoBehaviour
         totalRedHome = totalGreenHome = totalYellHome = totalBlueHome = 0;
         string[] allColors = { "RED", "GREEN", "YELLOW", "BLUE" };
         foreach(var c in allColors) for(int i=0;i<4;i++) ResetToken(c, i);
-        if(statusText) statusText.text = "";
+        // no text to reset
     }
 
     void ResetToken(string c, int i)
@@ -263,7 +270,7 @@ public class GameManager : MonoBehaviour
 
     void CheckWin(string c) { 
         int score = c=="RED"?totalRedHome : c=="GREEN"?totalGreenHome : c=="YELLOW"?totalYellHome : totalBlueHome;
-        if(score>=4){ statusText.text=$"🎉 {c} WINS!"; playerTurn="NONE"; } 
+        if(score>=4){ playerTurn="NONE"; } 
     }
 
     List<GameObject> GetPath(string c) => c=="RED"? redMovementBlocks : c=="GREEN"? greenMovementBlocks : c=="YELLOW"? yellowMovementBlocks : blueMovementBlocks;

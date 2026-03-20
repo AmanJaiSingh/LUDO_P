@@ -9,301 +9,397 @@ public class LudoSetupTool : EditorWindow
     [MenuItem("Ludo/Magic One-Click Setup")]
     public static void ShowWindow() => SetupGame();
 
-    static float CELL = 60f;
+    static float CELL = 70f;
+    // Safe area top padding (phone notch ~ 80px in 1920 reference)
+    const float NOTCH_PAD = 90f;
     static Sprite knob, uiSpr, boardArt, menuArt;
 
     static void SetupGame()
     {
-        knob = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
-        uiSpr = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
-        
-        boardArt = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/ludo-board.jpg");
-        if (boardArt == null) {
-            Texture2D tex = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/ludo-board.jpg");
-            if (tex != null) boardArt = Sprite.Create(tex, new Rect(0,0,tex.width,tex.height), new Vector2(0.5f,0.5f));
-        }
+        knob   = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
+        uiSpr  = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+        boardArt = TryLoadSprite("Assets/Art/ludo-board.jpg");
+        menuArt  = TryLoadSprite("Assets/Art/menu-bg.png");
 
-        menuArt = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/menu-bg.png");
-        if (menuArt == null) {
-            Texture2D tex = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/menu-bg.png");
-            if (tex != null) menuArt = Sprite.Create(tex, new Rect(0,0,tex.width,tex.height), new Vector2(0.5f,0.5f));
-        }
+        // --- Clean scene ---
+        Destroy("LudoCanvas"); Destroy("MenuCanvas"); Destroy("GameManager"); Destroy("EventSystem");
 
-        // Clean
-        var root = GameObject.Find("LudoCanvas"); if(root) DestroyImmediate(root);
-        var gmGO = GameObject.Find("GameManager"); if(gmGO) DestroyImmediate(gmGO);
-        var menu = GameObject.Find("MainMenu"); if(menu) DestroyImmediate(menu);
-        var mCan = GameObject.Find("MenuCanvas"); if(mCan) DestroyImmediate(mCan);
-        var esGO = GameObject.Find("EventSystem"); if(esGO) DestroyImmediate(esGO);
-
+        // --- GameManager ---
         var gm = new GameObject("GameManager").AddComponent<GameManager>();
-        
+
+        // --- EventSystem ---
         var es = new GameObject("EventSystem");
         es.AddComponent<UnityEngine.EventSystems.EventSystem>();
         es.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
 
-        // BOARD CANVAS
-        var canGO = new GameObject("LudoCanvas", typeof(RectTransform));
-        var can = canGO.AddComponent<Canvas>(); can.renderMode = RenderMode.ScreenSpaceOverlay;
-        var cs = canGO.AddComponent<CanvasScaler>(); cs.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; cs.referenceResolution = new Vector2(1080, 1920);
-        canGO.AddComponent<GraphicRaycaster>();
-        canGO.SetActive(false); 
+        // ═══════════════════════════════════════════════════
+        //  BOARD CANVAS
+        // ═══════════════════════════════════════════════════
+        var canGO = MakeCanvas("LudoCanvas", 0); canGO.SetActive(false);
 
+        // Board (centered, board rises up a bit to leave HUD room)
         var boardGO = MakeRT("Board", canGO.transform);
-        var boardRT = boardGO.GetComponent<RectTransform>();
-        boardRT.anchorMin = boardRT.anchorMax = boardRT.pivot = new Vector2(0.5f, 0.5f);
-        boardRT.sizeDelta = new Vector2(15 * CELL, 15 * CELL); boardRT.anchoredPosition = Vector2.zero;
-        
-        var boardImg = boardGO.AddComponent<Image>();
-        if (boardArt != null) boardImg.sprite = boardArt;
-        else { boardImg.color = Color.white; }
+        var brd = boardGO.GetComponent<RectTransform>();
+        brd.anchorMin = brd.anchorMax = brd.pivot = new Vector2(0.5f, 0.5f);
+        brd.sizeDelta = new Vector2(15 * CELL, 15 * CELL);
+        brd.anchoredPosition = new Vector2(0, 80); // shift board up a bit
+        boardGO.AddComponent<Image>().sprite = boardArt;
 
-        GameObject[,] tiles = new GameObject[15,15];
-        for(int x=0; x<15; x++) for(int y=0; y<15; y++) {
-            var tile = MakeRT($"Tile_{x}_{y}", boardGO.transform);
-            var rt = tile.GetComponent<RectTransform>();
-            rt.anchorMin = rt.anchorMax = new Vector2(0,1); rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = new Vector2(x*CELL + CELL*0.5f, -(y*CELL + CELL*0.5f));
+        // Tiles
+        var tiles = new GameObject[15, 15];
+        for (int x = 0; x < 15; x++) for (int y = 0; y < 15; y++)
+        {
+            var tile = MakeRT($"T{x}_{y}", boardGO.transform);
+            var rt   = tile.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = new Vector2(0, 1);
+            rt.pivot     = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(x * CELL + CELL * 0.5f, -(y * CELL + CELL * 0.5f));
             rt.sizeDelta = new Vector2(CELL, CELL);
-            tiles[x,y] = tile;
+            tiles[x, y] = tile;
         }
 
-        gm.redMovementBlocks = BuildRedPath(tiles);
-        gm.greenMovementBlocks = BuildGreenPath(tiles);
+        gm.redMovementBlocks    = BuildRedPath(tiles);
+        gm.greenMovementBlocks  = BuildGreenPath(tiles);
         gm.yellowMovementBlocks = BuildYellowPath(tiles);
-        gm.blueMovementBlocks = BuildBluePath(tiles);
+        gm.blueMovementBlocks   = BuildBluePath(tiles);
 
-        var tokenRoot = MakeRT("Tokens", boardGO.transform); Stretch(tokenRoot.GetComponent<RectTransform>());
-        Color[] pc = { new Color(0.9f,0.15f,0.15f), new Color(0.15f,0.72f,0.2f), new Color(1f,0.8f,0f), new Color(0.2f,0.5f,1f) };
-        int[,] bx = { {2,4,2,4}, {11,13,11,13}, {11,13,11,13}, {2,4,2,4} };
-        int[,] by = { {2,2,4,4}, {2,2,4,4}, {11,11,13,13}, {11,11,13,13} };
+        // Tokens
+        var tokenRoot = MakeRT("Tokens", boardGO.transform);
+        Stretch(tokenRoot.GetComponent<RectTransform>());
 
-        for (int p=0; p<4; p++) for (int t=0; t<4; t++) {
+        Color[] pc = { Red(), Green(), Yellow(), Blue() };
+        int[,] bx  = { {2,4,2,4},{11,13,11,13},{11,13,11,13},{2,4,2,4} };
+        int[,] by  = { {2,2,4,4},{2,2,4,4},{11,11,13,13},{11,11,13,13} };
+
+        for (int p = 0; p < 4; p++) for (int t = 0; t < 4; t++)
+        {
             var tok = MakeRT($"Tok_{p}_{t}", tokenRoot.transform);
             var trt = tok.GetComponent<RectTransform>();
-            trt.anchorMin = trt.anchorMax = new Vector2(0,1); trt.pivot = new Vector2(0.5f,0.5f);
-            trt.anchoredPosition = new Vector2(bx[p,t]*CELL, -(by[p,t]*CELL));
-            trt.sizeDelta = new Vector2(CELL*1.55f, CELL*1.55f);
+            trt.anchorMin = trt.anchorMax = new Vector2(0, 1);
+            trt.pivot = new Vector2(0.5f, 0.5f);
+            trt.anchoredPosition = new Vector2(bx[p, t] * CELL, -(by[p, t] * CELL));
+            trt.sizeDelta = new Vector2(CELL * 1.55f, CELL * 1.55f);
             tok.AddComponent<Image>().sprite = knob; tok.GetComponent<Image>().color = Color.white;
-            tok.AddComponent<Shadow>().effectDistance = new Vector2(3,-3);
-            var inner = new GameObject("C", typeof(RectTransform)); inner.transform.SetParent(tok.transform, false);
+            tok.AddComponent<Shadow>().effectDistance = new Vector2(3, -3);
+            var inner = new GameObject("C", typeof(RectTransform));
+            inner.transform.SetParent(tok.transform, false);
             inner.AddComponent<Image>().sprite = knob; inner.GetComponent<Image>().color = pc[p];
-            inner.GetComponent<RectTransform>().sizeDelta = new Vector2(CELL*0.62f, CELL*0.62f);
+            inner.GetComponent<RectTransform>().sizeDelta = new Vector2(CELL * 0.62f, CELL * 0.62f);
             var tc = tok.AddComponent<TokenController>(); tc.PlayerId = p; tc.TokenId = t;
             AssignToken(gm, p, t, tok);
         }
 
-        // CORNER HUD PROFILES
+        // ── Home Base Blink Overlays (sit on top of the board, one per player) ──
+        // boardGO uses anchor (0,1) for children. Cell = 70. 6-cell home = 420px.
+        // Centers in boardGO local space: Red=(210,-210), Green=(840,-210), Yellow=(840,-840), Blue=(210,-840)
+        gm.homeBaseOverlays = new Image[4];
+        (Vector2 pos, Color col)[] bases = {
+            (new Vector2(210, -210), pc[0]),   // P1 Red
+            (new Vector2(840, -210), pc[1]),   // P2 Green
+            (new Vector2(840, -840), pc[2]),   // P3 Yellow
+            (new Vector2(210, -840), pc[3]),   // P4 Blue
+        };
+        for (int i = 0; i < 4; i++) {
+            var ov = MakeRT($"HomeOverlay_{i}", boardGO.transform);
+            var ovR = ov.GetComponent<RectTransform>();
+            ovR.anchorMin = ovR.anchorMax = new Vector2(0, 1);
+            ovR.pivot = new Vector2(0.5f, 0.5f);
+            ovR.anchoredPosition = bases[i].pos;
+            ovR.sizeDelta = new Vector2(420, 420);
+            var ovI = ov.AddComponent<Image>();
+            ovI.raycastTarget = false;
+            ovI.color = new Color(bases[i].col.r, bases[i].col.g, bases[i].col.b, 0); // start invisible
+            gm.homeBaseOverlays[i] = ovI;
+        }
+
+        // ── Player Panels – near their base colors on the board ──
         gm.profilePanels = new Image[4];
-        CreateProfile(canGO.transform, "RED", pc[0], new Vector2(20, -20), new Vector2(0,1), new Vector2(0,1), out gm.profilePanels[0]);
-        CreateProfile(canGO.transform, "GREEN", pc[1], new Vector2(-20, -20), new Vector2(1,1), new Vector2(1,1), out gm.profilePanels[1]);
-        CreateProfile(canGO.transform, "YELLOW", pc[2], new Vector2(-20, 20), new Vector2(1,0), new Vector2(1,0), out gm.profilePanels[2]);
-        CreateProfile(canGO.transform, "BLUE", pc[3], new Vector2(20, 20), new Vector2(0,0), new Vector2(0,0), out gm.profilePanels[3]);
+        // Red → just above top-left of board
+        // Board half-size = 15*70/2 = 525; board Y-center = 80 → top edge = 605, bottom edge = -445
+        CreateProfile(canGO.transform, "P1", pc[0], new Vector2(-510, 610), new Vector2(0,1), new Vector2(0,1), out gm.profilePanels[0]);
+        CreateProfile(canGO.transform, "P2", pc[1], new Vector2( 510, 610), new Vector2(1,1), new Vector2(1,1), out gm.profilePanels[1]);
+        CreateProfile(canGO.transform, "P3", pc[2], new Vector2( 510, -450), new Vector2(1,0), new Vector2(1,0), out gm.profilePanels[2]);
+        CreateProfile(canGO.transform, "P4", pc[3], new Vector2(-510, -450), new Vector2(0,0), new Vector2(0,0), out gm.profilePanels[3]);
 
-        // DICE AREA
-        var dArea = MakeRT("DiceArea", canGO.transform);
-        var dart = dArea.GetComponent<RectTransform>(); dart.anchorMin=dart.anchorMax=new Vector2(0.5f,0); dart.pivot=new Vector2(0.5f,0); dart.sizeDelta=new Vector2(1000, 320); dart.anchoredPosition=new Vector2(0, 50);
+        // ── 3D Dice ──
+        var diceArea = MakeRT("DiceArea", canGO.transform);
+        var daR = diceArea.GetComponent<RectTransform>();
+        daR.anchorMin = daR.anchorMax = new Vector2(0.5f, 0); daR.pivot = new Vector2(0.5f, 0);
+        daR.sizeDelta = new Vector2(800, 300); daR.anchoredPosition = new Vector2(0, 20);
 
-        var diceGO = MakeRT("Dice", dArea.transform);
-        var drt = diceGO.GetComponent<RectTransform>();
-        drt.anchorMin = drt.anchorMax = new Vector2(0.5f,0.5f); drt.sizeDelta = new Vector2(180,180); drt.anchoredPosition = new Vector2(0,20);
-        diceGO.AddComponent<Image>().sprite = uiSpr; 
-        diceGO.GetComponent<Image>().color = new Color(0.95f, 0.95f, 0.95f);
-        diceGO.AddComponent<Shadow>().effectDistance = new Vector2(5,-5);
-        var dc = diceGO.AddComponent<DiceController>(); dc.diceRect = drt; gm.diceController = dc;
+        var diceGO  = MakeRT("Dice", diceArea.transform);
+        var drt     = diceGO.GetComponent<RectTransform>();
+        drt.anchorMin = drt.anchorMax = new Vector2(0.5f, 0.5f);
+        drt.sizeDelta = new Vector2(190, 190); drt.anchoredPosition = new Vector2(0, 60);
 
+        // 3D Dice: dark rounded body
+        var diceBody = diceGO.AddComponent<Image>(); diceBody.sprite = uiSpr;
+        diceBody.type = Image.Type.Sliced; diceBody.color = new Color(0.93f, 0.88f, 0.82f);
+        diceGO.AddComponent<Shadow>().effectDistance = new Vector2(8, -8);
+        // Inner shading panel (bottom-right shadow for 3D look)
+        var shade = MakeRT("Shade", diceGO.transform); Stretch(shade.GetComponent<RectTransform>());
+        shade.AddComponent<Image>().sprite = uiSpr; shade.GetComponent<Image>().color = new Color(0,0,0,0.08f);
+        shade.GetComponent<Image>().type = Image.Type.Sliced;
+        // Top highlight bar for 3D bevel
+        var hi = MakeRT("Highlight", diceGO.transform);
+        var hiR = hi.GetComponent<RectTransform>(); hiR.anchorMin=new Vector2(0,1); hiR.anchorMax=new Vector2(1,1);
+        hiR.pivot=new Vector2(0.5f,1); hiR.sizeDelta=new Vector2(0,32); hiR.anchoredPosition=new Vector2(0,-8);
+        hi.AddComponent<Image>().color = new Color(1,1,1,0.45f);
+        // Right shadow bar for 3D bevel
+        var sv = MakeRT("ShadeSide", diceGO.transform);
+        var svR = sv.GetComponent<RectTransform>(); svR.anchorMin=new Vector2(1,0); svR.anchorMax=new Vector2(1,1);
+        svR.pivot=new Vector2(1,0.5f); svR.sizeDelta=new Vector2(24,0); svR.anchoredPosition=new Vector2(-6,0);
+        sv.AddComponent<Image>().color = new Color(0,0,0,0.18f);
+
+        var dc = diceGO.AddComponent<DiceController>(); dc.diceRect = drt;
+        gm.diceController = dc;
+
+        // Dots
         dc.dotImages = new Image[7];
-        Vector2[] dp = {new(-45,45),new(45,45),new(-45,0),new(45,0),new(-45,-45),new(45,-45),new(0,0)};
-        for (int i=0; i<7; i++) {
-            var d = new GameObject("D"+i, typeof(RectTransform)); d.transform.SetParent(diceGO.transform, false);
-            var di = d.AddComponent<Image>(); di.sprite = knob; di.color = new Color(0.1f,0.1f,0.15f);
-            d.GetComponent<RectTransform>().sizeDelta = new Vector2(36,36); d.GetComponent<RectTransform>().anchoredPosition = dp[i];
+        Vector2[] dp = { new(-50, 50), new(50, 50), new(-50, 0), new(50, 0), new(-50, -50), new(50, -50), new(0, 0) };
+        for (int i = 0; i < 7; i++)
+        {
+            var d = new GameObject("D" + i, typeof(RectTransform));
+            d.transform.SetParent(diceGO.transform, false);
+            var di = d.AddComponent<Image>(); di.sprite = knob; di.color = new Color(0.12f, 0.08f, 0.08f);
+            d.GetComponent<RectTransform>().sizeDelta = new Vector2(32, 32);
+            d.GetComponent<RectTransform>().anchoredPosition = dp[i];
             dc.dotImages[i] = di; di.enabled = false;
         }
 
+        // HUD overlay (invisible roll button covers full screen for tap-to-roll)
         var hud = MakeRT("HUD", canGO.transform); Stretch(hud.GetComponent<RectTransform>());
-        var st = new GameObject("Status", typeof(RectTransform)); st.transform.SetParent(hud.transform, false);
-        var srt = st.GetComponent<RectTransform>(); srt.anchorMin = srt.anchorMax = new Vector2(0.5f,0.5f);
-        srt.anchoredPosition = new Vector2(0, 550); srt.sizeDelta = new Vector2(900,120);
-        gm.statusText = st.AddComponent<TextMeshProUGUI>(); gm.statusText.alignment = TextAlignmentOptions.Center; gm.statusText.fontSize = 72;
-        gm.statusText.fontStyle = FontStyles.Bold; gm.statusText.color = new Color(1, 0.85f, 0.4f); // Golden text
-
-        var inst = new GameObject("Inst", typeof(RectTransform)); inst.transform.SetParent(dArea.transform, false);
-        var irt = inst.GetComponent<RectTransform>(); irt.anchorMin = irt.anchorMax = new Vector2(0.5f,0);
-        irt.anchoredPosition = new Vector2(0, -10); irt.sizeDelta = new Vector2(800,80);
-        gm.instructionText = inst.AddComponent<TextMeshProUGUI>(); gm.instructionText.alignment = TextAlignmentOptions.Center; gm.instructionText.fontSize = 32;
-        gm.instructionText.color = Color.white; gm.instructionText.fontStyle = FontStyles.Italic;
 
         var rb = new GameObject("Roll", typeof(RectTransform)); rb.transform.SetParent(hud.transform, false);
         Stretch(rb.GetComponent<RectTransform>()); rb.AddComponent<Image>().color = Color.clear;
         gm.fullScreenRollButton = rb.AddComponent<Button>();
 
-        // ----------- MENU CANVAS SETUP -----------
-        var menuCanGO = new GameObject("MenuCanvas", typeof(RectTransform));
-        var mcan = menuCanGO.AddComponent<Canvas>(); mcan.renderMode = RenderMode.ScreenSpaceOverlay; mcan.sortingOrder = 10;
-        var mcs = menuCanGO.AddComponent<CanvasScaler>(); mcs.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; mcs.referenceResolution = new Vector2(1080, 1920);
-        menuCanGO.AddComponent<GraphicRaycaster>();
-
+        // ═══════════════════════════════════════════════════
+        //  MENU CANVAS
+        // ═══════════════════════════════════════════════════
+        var menuCanGO = MakeCanvas("MenuCanvas", 10);
         var mmm = menuCanGO.AddComponent<MainMenuManager>();
         mmm.menuCanvas = menuCanGO; mmm.gameCanvas = canGO;
-        
+
         var menuRoot = MakeRT("MenuRoot", menuCanGO.transform); Stretch(menuRoot.GetComponent<RectTransform>());
         mmm.menuRoot = menuRoot;
 
         var mBg = MakeRT("BG", menuRoot.transform); Stretch(mBg.GetComponent<RectTransform>());
-        var mBgImg = mBg.AddComponent<Image>();
-        if(menuArt != null) mBgImg.sprite = menuArt; else mBgImg.color = new Color(0.05f, 0.05f, 0.1f);
+        mBg.AddComponent<Image>().sprite = menuArt;
 
         var title = MakeRT("Title", menuRoot.transform);
-        var titR = title.GetComponent<RectTransform>(); titR.anchorMin=titR.anchorMax=new Vector2(0.5f,1); titR.anchoredPosition=new Vector2(0,-350); titR.sizeDelta=new Vector2(1000,300);
-        var titT = title.AddComponent<TextMeshProUGUI>(); titT.text = "LUDO PREMIUM"; titT.fontSize = 120; titT.alignment = TextAlignmentOptions.Center; titT.fontStyle = FontStyles.Bold;
-        titT.color = new Color(1, 0.84f, 0); // Gold
-        title.AddComponent<Shadow>().effectDistance = new Vector2(6,-6);
+        var titR = title.GetComponent<RectTransform>();
+        titR.anchorMin = titR.anchorMax = new Vector2(0.5f, 1);
+        titR.anchoredPosition = new Vector2(0, -(NOTCH_PAD + 250)); titR.sizeDelta = new Vector2(1000, 260);
+        var titT = title.AddComponent<TextMeshProUGUI>();
+        titT.text = "LUDO PREMIUM"; titT.fontSize = 120; titT.alignment = TextAlignmentOptions.Center;
+        titT.fontStyle = FontStyles.Bold; titT.color = new Color(1, 0.84f, 0);
+        title.AddComponent<Shadow>().effectDistance = new Vector2(6, -6);
 
-        // PANEL 1: PLAYER COUNT
-        var pCount = MakeRT("Panel_Count", menuRoot.transform); 
-        var pCountR = pCount.GetComponent<RectTransform>(); pCountR.anchorMin=pCountR.anchorMax=pCountR.pivot=new Vector2(0.5f,0.5f); pCountR.anchoredPosition=new Vector2(0, -50);
+        // --- Player Count Panel ---
+        var pCount = MakeRT("Panel_Count", menuRoot.transform);
+        var pCR = pCount.GetComponent<RectTransform>();
+        pCR.anchorMin = pCR.anchorMax = pCR.pivot = new Vector2(0.5f, 0.5f);
+        pCR.anchoredPosition = new Vector2(0, -50);
         mmm.panelPlayerCount = pCount;
-        
-        mmm.btn2P = MakePremiumBtn("Btn_2P", pCount.transform, "2 PLAYERS", new Vector2(0,120), new Color(1, 0.84f, 0));
-        mmm.btn3P = MakePremiumBtn("Btn_3P", pCount.transform, "3 PLAYERS", new Vector2(0,-60), new Color(1, 0.84f, 0));
-        mmm.btn4P = MakePremiumBtn("Btn_4P", pCount.transform, "4 PLAYERS", new Vector2(0,-240), new Color(1, 0.84f, 0));
 
-        // PANEL 2: 2 PLAYER OPTIONS
-        var p2P = MakeRT("Panel_2P", menuRoot.transform); 
-        var p2PR = p2P.GetComponent<RectTransform>(); p2PR.anchorMin=p2PR.anchorMax=new Vector2(0.5f,0.5f); p2PR.anchoredPosition=new Vector2(0, -50);
+        mmm.btn2P = MakeGoldBtn("Btn_2P", pCount.transform, "2 PLAYERS", new Vector2(0, 120));
+        mmm.btn3P = MakeGoldBtn("Btn_3P", pCount.transform, "3 PLAYERS", new Vector2(0, -60));
+        mmm.btn4P = MakeGoldBtn("Btn_4P", pCount.transform, "4 PLAYERS", new Vector2(0, -240));
+
+        // --- 2P Panel ---
+        var p2P = MakeRT("Panel_2P", menuRoot.transform);
+        p2P.GetComponent<RectTransform>().anchorMin = p2P.GetComponent<RectTransform>().anchorMax = new Vector2(0.5f, 0.5f);
+        p2P.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -50);
         mmm.panel2PlayerOptions = p2P;
-        
-        mmm.btnRedVsYellow = MakePremiumBtn("Btn_RY", p2P.transform, "RED vs YELLOW", new Vector2(0,120), new Color(0.9f, 0.15f, 0.15f));
-        mmm.btnGreenVsBlue = MakePremiumBtn("Btn_GB", p2P.transform, "GREEN vs BLUE", new Vector2(0,-60), new Color(0.15f, 0.72f, 0.2f));
-        mmm.btnBackFrom2P = MakePremiumBtn("Btn_Back_2P", p2P.transform, "BACK", new Vector2(0,-240), new Color(0.5f, 0.5f, 0.6f));
+        mmm.btnRedVsYellow = MakeColorBtn("Btn_RY", p2P.transform, "RED vs YELLOW", new Vector2(0, 120), Red());
+        mmm.btnGreenVsBlue = MakeColorBtn("Btn_GB", p2P.transform, "GREEN vs BLUE", new Vector2(0, -60), Green());
+        mmm.btnBackFrom2P  = MakeGoldBtn("Btn_Back2P", p2P.transform, "← BACK", new Vector2(0, -240));
 
-        // PANEL 3: 3 PLAYER OPTIONS
-        var p3P = MakeRT("Panel_3P", menuRoot.transform); 
-        var p3PR = p3P.GetComponent<RectTransform>(); p3PR.anchorMin=p3PR.anchorMax=new Vector2(0.5f,0.5f); p3PR.anchoredPosition=new Vector2(0, -50);
+        // --- 3P Panel ---
+        var p3P = MakeRT("Panel_3P", menuRoot.transform);
+        p3P.GetComponent<RectTransform>().anchorMin = p3P.GetComponent<RectTransform>().anchorMax = new Vector2(0.5f, 0.5f);
+        p3P.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -50);
         mmm.panel3PlayerOptions = p3P;
 
-        var txt3P = MakeRT("Txt_3P", p3P.transform);
-        var txt3PR = txt3P.GetComponent<RectTransform>(); txt3PR.anchoredPosition=new Vector2(0, 240); txt3PR.sizeDelta=new Vector2(800,100);
-        var txt3PT = txt3P.AddComponent<TextMeshProUGUI>(); txt3PT.text = "SELECT 3 COLORS"; txt3PT.fontSize = 50; txt3PT.alignment = TextAlignmentOptions.Center;
-        txt3PT.fontStyle = FontStyles.Bold; txt3PT.color = Color.white;
+        var txt3 = MakeRT("Txt", p3P.transform);
+        txt3.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 240);
+        txt3.GetComponent<RectTransform>().sizeDelta = new Vector2(800, 100);
+        var t3 = txt3.AddComponent<TextMeshProUGUI>(); t3.text = "SELECT ANY 3 COLORS";
+        t3.fontSize = 50; t3.alignment = TextAlignmentOptions.Center; t3.fontStyle = FontStyles.Bold; t3.color = Color.white;
 
-        mmm.toggleRed = MakePremiumToggle("Tog_RED", p3P.transform, "RED", new Vector2(-220, 80), pc[0]);
-        mmm.toggleGreen = MakePremiumToggle("Tog_GREEN", p3P.transform, "GREEN", new Vector2(220, 80), pc[1]);
-        mmm.toggleYellow = MakePremiumToggle("Tog_YELLOW", p3P.transform, "YELLOW", new Vector2(-220, -80), pc[2]);
-        mmm.toggleBlue = MakePremiumToggle("Tog_BLUE", p3P.transform, "BLUE", new Vector2(220, -80), pc[3]);
+        mmm.toggleRed    = MakeToggle("Tog_R", p3P.transform, "RED",    new Vector2(-220,  80), pc[0]);
+        mmm.toggleGreen  = MakeToggle("Tog_G", p3P.transform, "GREEN",  new Vector2( 220,  80), pc[1]);
+        mmm.toggleYellow = MakeToggle("Tog_Y", p3P.transform, "YELLOW", new Vector2(-220, -80), pc[2]);
+        mmm.toggleBlue   = MakeToggle("Tog_B", p3P.transform, "BLUE",   new Vector2( 220, -80), pc[3]);
+        mmm.btnStart3Player = MakeGoldBtn("Btn_Start3", p3P.transform, "START GAME ▶", new Vector2(0, -260));
+        mmm.btnBackFrom3P   = MakeGoldBtn("Btn_Back3P", p3P.transform, "← BACK",       new Vector2(0, -420));
 
-        mmm.btnStart3Player = MakePremiumBtn("Btn_Start3", p3P.transform, "START GAME", new Vector2(0,-260), new Color(1, 0.84f, 0));
-        mmm.btnBackFrom3P = MakePremiumBtn("Btn_Back_3P", p3P.transform, "BACK", new Vector2(0,-420), new Color(0.5f, 0.5f, 0.6f));
-        
         p2P.SetActive(false); p3P.SetActive(false);
 
-        // ----------- QUIT SYSTEM -----------
-        var qBtn = MakeRT("Btn_QuitTopLeft", menuCanGO.transform);
-        var qBtnR = qBtn.GetComponent<RectTransform>(); qBtnR.anchorMin=qBtnR.anchorMax=new Vector2(0.5f,1); qBtnR.anchoredPosition=new Vector2(0,-30); qBtnR.sizeDelta=new Vector2(110,110);
-        qBtn.AddComponent<Image>().sprite = knob; qBtn.GetComponent<Image>().color = new Color(0.85f, 0.15f, 0.15f); // Gem like red
-        var qTxt = MakeRT("X", qBtn.transform); Stretch(qTxt.GetComponent<RectTransform>());
-        var qTxtC = qTxt.AddComponent<TextMeshProUGUI>(); qTxtC.text = "✖"; qTxtC.color = Color.white; qTxtC.fontSize = 60; qTxtC.alignment = TextAlignmentOptions.Center;
+        // ── Quit Button → TOP RIGHT, notch-safe ──
+        var qBtn = MakeRT("Btn_Quit", menuCanGO.transform);
+        var qBR = qBtn.GetComponent<RectTransform>();
+        qBR.anchorMin = qBR.anchorMax = new Vector2(1, 1);
+        qBR.pivot = new Vector2(1, 1);
+        qBR.anchoredPosition = new Vector2(-30, -NOTCH_PAD);
+        qBR.sizeDelta = new Vector2(100, 100);
+        qBtn.AddComponent<Image>().sprite = knob; qBtn.GetComponent<Image>().color = new Color(0.85f, 0.15f, 0.15f);
+        qBtn.AddComponent<Shadow>().effectDistance = new Vector2(4, -4);
+        var qT = MakeRT("X", qBtn.transform); Stretch(qT.GetComponent<RectTransform>());
+        var qTC = qT.AddComponent<TextMeshProUGUI>(); qTC.text = "✕"; qTC.color = Color.white;
+        qTC.fontSize = 58; qTC.alignment = TextAlignmentOptions.Center;
         mmm.btnQuitTopLeft = qBtn.AddComponent<Button>();
 
-        var qPopup = MakeRT("QuitPopup", menuCanGO.transform); Stretch(qPopup.GetComponent<RectTransform>());
-        var qBg = MakeRT("Fade", qPopup.transform); Stretch(qBg.GetComponent<RectTransform>()); qBg.AddComponent<Image>().color = new Color(0,0,0,0.85f);
-        
-        var qPanel = MakeRT("Panel", qPopup.transform); var qPanR = qPanel.GetComponent<RectTransform>(); qPanR.anchoredPosition=Vector2.zero; qPanR.sizeDelta=new Vector2(850,450);
-        qPanel.AddComponent<Image>().sprite = uiSpr; qPanel.GetComponent<Image>().type = Image.Type.Sliced; qPanel.GetComponent<Image>().color = new Color(0.08f, 0.12f, 0.22f, 0.95f);
-        var qOut = new GameObject("O", typeof(RectTransform)); qOut.transform.SetParent(qPanel.transform, false); Stretch(qOut.GetComponent<RectTransform>());
-        var qOutI = qOut.AddComponent<Image>(); qOutI.sprite = uiSpr; qOutI.type = Image.Type.Sliced; qOutI.fillMethod=Image.FillMethod.Horizontal; qOutI.color = new Color(1, 0.84f, 0, 0.5f); // Gold ring
+        // ── Quit Popup ──
+        var qPop = MakeRT("QuitPopup", menuCanGO.transform); Stretch(qPop.GetComponent<RectTransform>());
+        var fade = MakeRT("Fade", qPop.transform); Stretch(fade.GetComponent<RectTransform>());
+        fade.AddComponent<Image>().color = new Color(0, 0, 0, 0.82f);
 
-        var qPrompt = MakeRT("Prompt", qPanel.transform); var qPrmR = qPrompt.GetComponent<RectTransform>(); qPrmR.anchorMin=qPrmR.anchorMax=new Vector2(0.5f,1); qPrmR.anchoredPosition=new Vector2(0,-120); qPrmR.sizeDelta=new Vector2(750, 120);
-        var qPrmT = qPrompt.AddComponent<TextMeshProUGUI>(); qPrmT.text = "Return to Main Menu?"; qPrmT.fontSize = 60; qPrmT.alignment = TextAlignmentOptions.Center; qPrmT.color = Color.white; qPrmT.fontStyle = FontStyles.Bold;
-        
-        mmm.btnQuitYes = MakePremiumBtn("Btn_Yes", qPanel.transform, "YES", new Vector2(-200, -80), new Color(0.85f, 0.15f, 0.15f));
-        mmm.btnQuitNo = MakePremiumBtn("Btn_No", qPanel.transform, "NO", new Vector2(200, -80), new Color(0.5f, 0.5f, 0.6f));
-        mmm.btnQuitYes.GetComponent<RectTransform>().sizeDelta = new Vector2(350, 120);
-        mmm.btnQuitNo.GetComponent<RectTransform>().sizeDelta = new Vector2(350, 120);
-        
-        mmm.popupQuit = qPopup; qPopup.SetActive(false);
+        var panel = MakeRT("Panel", qPop.transform);
+        var pR = panel.GetComponent<RectTransform>(); pR.anchoredPosition = Vector2.zero; pR.sizeDelta = new Vector2(820, 420);
+        panel.AddComponent<Image>().sprite = uiSpr; panel.GetComponent<Image>().type = Image.Type.Sliced;
+        panel.GetComponent<Image>().color = new Color(0.08f, 0.12f, 0.22f, 0.96f);
+        var rim = MakeRT("Rim", panel.transform); Stretch(rim.GetComponent<RectTransform>());
+        var rimI = rim.AddComponent<Image>(); rimI.sprite = uiSpr; rimI.type = Image.Type.Sliced;
+        rimI.color = new Color(1, 0.84f, 0, 0.45f);
 
-        Debug.Log("Royal Edition Ludo UI Setup Successfully!");
+        var pTxt = MakeRT("Prompt", panel.transform);
+        pTxt.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 80);
+        pTxt.GetComponent<RectTransform>().sizeDelta = new Vector2(700, 110);
+        var ptT = pTxt.AddComponent<TextMeshProUGUI>(); ptT.text = "Return to Main Menu?";
+        ptT.fontSize = 58; ptT.alignment = TextAlignmentOptions.Center; ptT.fontStyle = FontStyles.Bold; ptT.color = Color.white;
+
+        mmm.btnQuitYes = MakeColorBtn("Btn_Yes", panel.transform, "YES", new Vector2(-185, -80), new Color(0.85f, 0.15f, 0.15f));
+        mmm.btnQuitNo  = MakeColorBtn("Btn_No",  panel.transform, "NO",  new Vector2( 185, -80), new Color(0.4f, 0.4f, 0.5f));
+        mmm.btnQuitYes.GetComponent<RectTransform>().sizeDelta = new Vector2(320, 115);
+        mmm.btnQuitNo.GetComponent<RectTransform>().sizeDelta  = new Vector2(320, 115);
+
+        mmm.popupQuit = qPop; qPop.SetActive(false);
+
+        Debug.Log("✅ Ludo v5 HUD Setup Complete!");
     }
 
-    static Button MakePremiumBtn(string n, Transform p, string text, Vector2 pos, Color borderColor) {
-        var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(700, 130);
-        var border = g.AddComponent<Image>(); border.sprite = uiSpr; border.type = Image.Type.Sliced; border.color = borderColor;
-        
-        var inner = MakeRT("Inner", g.transform); var ir = inner.GetComponent<RectTransform>(); Stretch(ir);
-        ir.offsetMin = new Vector2(4,4); ir.offsetMax = new Vector2(-4,-4);
-        var iImg = inner.AddComponent<Image>(); iImg.sprite = uiSpr; iImg.type = Image.Type.Sliced; iImg.color = new Color(0.08f, 0.12f, 0.2f);
-        
-        var t = MakeRT("Text", g.transform); var tr = t.GetComponent<RectTransform>(); Stretch(tr);
-        var txt = t.AddComponent<TextMeshProUGUI>(); txt.text = text; txt.color=Color.white; txt.fontSize = 55; txt.alignment = TextAlignmentOptions.Center; txt.fontStyle = FontStyles.Bold;
-        txt.color = borderColor;
-        
+    // Build a gold-bordered dark button
+    static Button MakeGoldBtn(string n, Transform p, string text, Vector2 pos)
+    {
+        var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(680, 128);
+        var bg = g.AddComponent<Image>(); bg.sprite = uiSpr; bg.type = Image.Type.Sliced; bg.color = new Color(0.08f, 0.12f, 0.2f);
+        var rim = MakeRT("Rim", g.transform); var rimR = rim.GetComponent<RectTransform>(); Stretch(rimR);
+        rimR.offsetMin = new Vector2(-3, -3); rimR.offsetMax = new Vector2(3, 3);
+        rim.AddComponent<Image>().sprite = uiSpr; rim.GetComponent<Image>().type = Image.Type.Sliced; rim.GetComponent<Image>().color = new Color(1, 0.84f, 0);
+        rim.transform.SetAsFirstSibling();
+        var t = MakeRT("Text", g.transform); Stretch(t.GetComponent<RectTransform>());
+        var txt = t.AddComponent<TextMeshProUGUI>(); txt.text = text; txt.fontSize = 52;
+        txt.alignment = TextAlignmentOptions.Center; txt.fontStyle = FontStyles.Bold; txt.color = new Color(1, 0.92f, 0.5f);
         return g.AddComponent<Button>();
     }
 
-    static Toggle MakePremiumToggle(string n, Transform p, string text, Vector2 pos, Color c) {
-        var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(380, 120);
-        var border = g.AddComponent<Image>(); border.sprite = uiSpr; border.type = Image.Type.Sliced; border.color = new Color(1,1,1,0.2f);
-        var tog = g.AddComponent<Toggle>();
-        
-        var bg = MakeRT("BG", g.transform); var bgR = bg.GetComponent<RectTransform>(); Stretch(bgR); bgR.offsetMin = new Vector2(4,4); bgR.offsetMax = new Vector2(-4,-4);
-        bg.AddComponent<Image>().sprite = uiSpr; bg.GetComponent<Image>().type = Image.Type.Sliced; bg.GetComponent<Image>().color = new Color(0.05f, 0.08f, 0.15f);
+    static Button MakeColorBtn(string n, Transform p, string text, Vector2 pos, Color c)
+    {
+        var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(680, 128);
+        var bg = g.AddComponent<Image>(); bg.sprite = uiSpr; bg.type = Image.Type.Sliced; bg.color = c * 0.6f;
+        var rim = MakeRT("Rim", g.transform); Stretch(rim.GetComponent<RectTransform>());
+        rim.GetComponent<RectTransform>().offsetMin = new Vector2(-3, -3); rim.GetComponent<RectTransform>().offsetMax = new Vector2(3, 3);
+        rim.AddComponent<Image>().sprite = uiSpr; rim.GetComponent<Image>().type = Image.Type.Sliced; rim.GetComponent<Image>().color = c;
+        rim.transform.SetAsFirstSibling();
+        var t = MakeRT("Text", g.transform); Stretch(t.GetComponent<RectTransform>());
+        var txt = t.AddComponent<TextMeshProUGUI>(); txt.text = text; txt.fontSize = 52;
+        txt.alignment = TextAlignmentOptions.Center; txt.fontStyle = FontStyles.Bold; txt.color = Color.white;
+        return g.AddComponent<Button>();
+    }
 
-        var checkmark = MakeRT("Check", g.transform); var cr = checkmark.GetComponent<RectTransform>(); cr.anchorMin=cr.anchorMax=cr.pivot=new Vector2(0,0.5f); cr.anchoredPosition=new Vector2(60,0); cr.sizeDelta=new Vector2(65,65);
-        var cImg = checkmark.AddComponent<Image>(); cImg.sprite = knob; cImg.color = c;
+    static Toggle MakeToggle(string n, Transform p, string text, Vector2 pos, Color c)
+    {
+        var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(360, 110);
+        g.AddComponent<Image>().sprite = uiSpr; g.GetComponent<Image>().type = Image.Type.Sliced; g.GetComponent<Image>().color = new Color(1,1,1,0.15f);
+        var tog = g.AddComponent<Toggle>();
+        var bg = MakeRT("BG", g.transform); var bgR = bg.GetComponent<RectTransform>(); Stretch(bgR);
+        bgR.offsetMin = new Vector2(4, 4); bgR.offsetMax = new Vector2(-4, -4);
+        bg.AddComponent<Image>().sprite = uiSpr; bg.GetComponent<Image>().type = Image.Type.Sliced; bg.GetComponent<Image>().color = new Color(0.05f, 0.08f, 0.14f);
+        var ck = MakeRT("Check", g.transform); var ckR = ck.GetComponent<RectTransform>();
+        ckR.anchorMin = ckR.anchorMax = ckR.pivot = new Vector2(0, 0.5f); ckR.anchoredPosition = new Vector2(55, 0); ckR.sizeDelta = new Vector2(60, 60);
+        var cImg = ck.AddComponent<Image>(); cImg.sprite = knob; cImg.color = c;
         tog.graphic = cImg;
-        
-        var t = MakeRT("Text", g.transform); var tr = t.GetComponent<RectTransform>(); Stretch(tr); tr.offsetMin = new Vector2(140,0);
-        var txt = t.AddComponent<TextMeshProUGUI>(); txt.text = text; txt.color=Color.white; txt.fontSize = 48; txt.alignment = TextAlignmentOptions.Left; txt.fontStyle = FontStyles.Bold;
-        
+        var t = MakeRT("Txt", g.transform); var tR = t.GetComponent<RectTransform>(); Stretch(tR); tR.offsetMin = new Vector2(130, 0);
+        var tT = t.AddComponent<TextMeshProUGUI>(); tT.text = text; tT.color = Color.white; tT.fontSize = 45;
+        tT.alignment = TextAlignmentOptions.Left; tT.fontStyle = FontStyles.Bold;
         return tog;
     }
 
-    static void CreateProfile(Transform p, string n, Color c, Vector2 pos, Vector2 anchor, Vector2 pivot, out Image pan) {
-        var g = MakeRT(n + "_P", p); var r = g.GetComponent<RectTransform>(); 
+    // Player panel near their base: small, named P1/P2/P3/P4
+    static void CreateProfile(Transform parent, string label, Color c, Vector2 pos, Vector2 anchor, Vector2 pivot, out Image panel)
+    {
+        var g = MakeRT(label + "_HUD", parent); var r = g.GetComponent<RectTransform>();
         r.anchorMin = r.anchorMax = anchor; r.pivot = pivot;
-        r.anchoredPosition = pos; r.sizeDelta = new Vector2(210,260);
-        var border = g.AddComponent<Image>(); border.sprite = uiSpr; border.type = Image.Type.Sliced; border.color = new Color(1,1,1,0.15f); // White glass edge
-        
-        var inner = MakeRT("I", g.transform); var ir = inner.GetComponent<RectTransform>(); Stretch(ir); ir.offsetMin=new Vector2(5,5); ir.offsetMax=new Vector2(-5,-5);
-        pan = inner.AddComponent<Image>(); pan.sprite = uiSpr; pan.type = Image.Type.Sliced; pan.color = new Color(1,1,1,0.1f); // Frosted look
-        
-        var icon = new GameObject("Icon", typeof(RectTransform)); icon.transform.SetParent(inner.transform, false);
-        var icR = icon.GetComponent<RectTransform>(); icR.anchoredPosition = new Vector2(0,50); icR.sizeDelta = new Vector2(110,110);
-        icon.AddComponent<Image>().sprite = knob; icon.GetComponent<Image>().color = c;
-        icon.AddComponent<Shadow>().effectDistance = new Vector2(4,-4);
+        r.anchoredPosition = pos; r.sizeDelta = new Vector2(190, 85);
+        g.AddComponent<Image>().sprite = uiSpr; g.GetComponent<Image>().type = Image.Type.Sliced;
+        g.GetComponent<Image>().color = new Color(0, 0, 0, 0.55f); // dark glass
+        panel = g.GetComponent<Image>();
 
-        var t = new GameObject("T", typeof(RectTransform)); t.transform.SetParent(inner.transform, false);
-        t.GetComponent<RectTransform>().anchoredPosition = new Vector2(0,-70); t.GetComponent<RectTransform>().sizeDelta = new Vector2(180,50);
-        var txt = t.AddComponent<TextMeshProUGUI>(); txt.text = n; txt.fontSize = 36; txt.alignment = TextAlignmentOptions.Center; txt.fontStyle = FontStyles.Bold;
-        txt.color = Color.white;
+        // Color dot
+        var dot = MakeRT("Dot", g.transform); var dotR = dot.GetComponent<RectTransform>();
+        dotR.anchorMin = dotR.anchorMax = dotR.pivot = new Vector2(0, 0.5f);
+        dotR.anchoredPosition = new Vector2(20, 0); dotR.sizeDelta = new Vector2(52, 52);
+        dot.AddComponent<Image>().sprite = knob; dot.GetComponent<Image>().color = c;
+        dot.AddComponent<Shadow>().effectDistance = new Vector2(3, -3);
+
+        // Name label
+        var lbl = MakeRT("Lbl", g.transform); var lblR = lbl.GetComponent<RectTransform>();
+        lblR.anchorMin = new Vector2(0, 0); lblR.anchorMax = new Vector2(1, 1);
+        lblR.offsetMin = new Vector2(82, 0); lblR.offsetMax = Vector2.zero;
+        var lblT = lbl.AddComponent<TextMeshProUGUI>(); lblT.text = label;
+        lblT.fontSize = 44; lblT.fontStyle = FontStyles.Bold; lblT.color = Color.white;
+        lblT.alignment = TextAlignmentOptions.Left;
     }
 
+    // ── Canvas factory ──
+    static GameObject MakeCanvas(string name, int sortOrder)
+    {
+        var g = new GameObject(name, typeof(RectTransform));
+        var can = g.AddComponent<Canvas>(); can.renderMode = RenderMode.ScreenSpaceOverlay; can.sortingOrder = sortOrder;
+        var cs = g.AddComponent<CanvasScaler>(); cs.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        cs.referenceResolution = new Vector2(1080, 1920); cs.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight; cs.matchWidthOrHeight = 0.5f;
+        g.AddComponent<GraphicRaycaster>();
+        return g;
+    }
+
+    static void Destroy(string n) { var g = GameObject.Find(n); if (g) Object.DestroyImmediate(g); }
     static GameObject MakeRT(string n, Transform p) { var g = new GameObject(n, typeof(RectTransform)); g.transform.SetParent(p, false); return g; }
     static void Stretch(RectTransform r) { r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = r.offsetMax = Vector2.zero; }
-    static void AssignToken(GameManager gm, int p, int t, GameObject tok) {
+
+    static Sprite TryLoadSprite(string path)
+    {
+        var s = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        if (s != null) return s;
+        var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        return tex != null ? Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f)) : null;
+    }
+
+    static void AssignToken(GameManager gm, int p, int t, GameObject tok)
+    {
         if(p==0){if(t==0)gm.redI=tok;else if(t==1)gm.redII=tok;else if(t==2)gm.redIII=tok;else gm.redIV=tok;}
         else if(p==1){if(t==0)gm.greenI=tok;else if(t==1)gm.greenII=tok;else if(t==2)gm.greenIII=tok;else gm.greenIV=tok;}
         else if(p==2){if(t==0)gm.yellI=tok;else if(t==1)gm.yellII=tok;else if(t==2)gm.yellIII=tok;else gm.yellIV=tok;}
-        else {if(t==0)gm.blueI=tok;else if(t==1)gm.blueII=tok;else if(t==2)gm.blueIII=tok;else gm.blueIV=tok;}
+        else{if(t==0)gm.blueI=tok;else if(t==1)gm.blueII=tok;else if(t==2)gm.blueIII=tok;else gm.blueIV=tok;}
     }
 
+    static Color Red()    => new Color(0.9f, 0.15f, 0.15f);
+    static Color Green()  => new Color(0.15f, 0.72f, 0.2f);
+    static Color Yellow() => new Color(1f,   0.8f,  0f);
+    static Color Blue()   => new Color(0.2f, 0.5f,  1f);
+
     static List<GameObject> BuildRedPath(GameObject[,] t) {
-        var p = new List<(int,int)> { (1,6),(2,6),(3,6),(4,6),(5,6),(6,5),(6,4),(6,3),(6,2),(6,1),(6,0),(7,0),(8,0),(8,1),(8,2),(8,3),(8,4),(8,5),(9,6),(10,6),(11,6),(12,6),(13,6),(14,6),(14,7),(14,8),(13,8),(12,8),(11,8),(10,8),(9,8),(8,9),(8,10),(8,11),(8,12),(8,13),(8,14),(7,14),(6,14),(6,13),(6,12),(6,11),(6,10),(6,9),(5,8),(4,8),(3,8),(2,8),(1,8),(0,8),(0,7),(1,7),(2,7),(3,7),(4,7),(5,7),(6,7) };
-        return PathFromCoords(t, p);
-    }
-    static List<GameObject> BuildYellowPath(GameObject[,] t) {
-        var p = new List<(int,int)> { (13,8),(12,8),(11,8),(10,8),(9,8),(8,9),(8,10),(8,11),(8,12),(8,13),(8,14),(7,14),(6,14),(6,13),(6,12),(6,11),(6,10),(6,9),(5,8),(4,8),(3,8),(2,8),(1,8),(0,8),(0,7),(0,6),(1,6),(2,6),(3,6),(4,6),(5,6),(6,5),(6,4),(6,3),(6,2),(6,1),(6,0),(7,0),(8,0),(8,1),(8,2),(8,3),(8,4),(8,5),(9,6),(10,6),(11,6),(12,6),(13,6),(14,6),(14,7),(13,7),(12,7),(11,7),(10,7),(9,7),(8,7) };
-        return PathFromCoords(t, p);
-    }
+        var p = new List<(int,int)>{(1,6),(2,6),(3,6),(4,6),(5,6),(6,5),(6,4),(6,3),(6,2),(6,1),(6,0),(7,0),(8,0),(8,1),(8,2),(8,3),(8,4),(8,5),(9,6),(10,6),(11,6),(12,6),(13,6),(14,6),(14,7),(14,8),(13,8),(12,8),(11,8),(10,8),(9,8),(8,9),(8,10),(8,11),(8,12),(8,13),(8,14),(7,14),(6,14),(6,13),(6,12),(6,11),(6,10),(6,9),(5,8),(4,8),(3,8),(2,8),(1,8),(0,8),(0,7),(1,7),(2,7),(3,7),(4,7),(5,7),(6,7)};
+        return PathFromCoords(t, p); }
     static List<GameObject> BuildGreenPath(GameObject[,] t) {
-        var p = new List<(int,int)> { (8,1),(8,2),(8,3),(8,4),(8,5),(9,6),(10,6),(11,6),(12,6),(13,6),(14,6),(14,7),(14,8),(13,8),(12,8),(11,8),(10,8),(9,8),(8,9),(8,10),(8,11),(8,12),(8,13),(8,14),(7,14),(6,14),(6,13),(6,12),(6,11),(6,10),(6,9),(5,8),(4,8),(3,8),(2,8),(1,8),(0,8),(0,7),(0,6),(1,6),(2,6),(3,6),(4,6),(5,6),(6,5),(6,4),(6,3),(6,2),(6,1),(6,0),(7,0),(7,1),(7,2),(7,3),(7,4),(7,5),(7,6) };
-        return PathFromCoords(t, p);
-    }
+        var p = new List<(int,int)>{(8,1),(8,2),(8,3),(8,4),(8,5),(9,6),(10,6),(11,6),(12,6),(13,6),(14,6),(14,7),(14,8),(13,8),(12,8),(11,8),(10,8),(9,8),(8,9),(8,10),(8,11),(8,12),(8,13),(8,14),(7,14),(6,14),(6,13),(6,12),(6,11),(6,10),(6,9),(5,8),(4,8),(3,8),(2,8),(1,8),(0,8),(0,7),(0,6),(1,6),(2,6),(3,6),(4,6),(5,6),(6,5),(6,4),(6,3),(6,2),(6,1),(6,0),(7,0),(7,1),(7,2),(7,3),(7,4),(7,5),(7,6)};
+        return PathFromCoords(t, p); }
+    static List<GameObject> BuildYellowPath(GameObject[,] t) {
+        var p = new List<(int,int)>{(13,8),(12,8),(11,8),(10,8),(9,8),(8,9),(8,10),(8,11),(8,12),(8,13),(8,14),(7,14),(6,14),(6,13),(6,12),(6,11),(6,10),(6,9),(5,8),(4,8),(3,8),(2,8),(1,8),(0,8),(0,7),(0,6),(1,6),(2,6),(3,6),(4,6),(5,6),(6,5),(6,4),(6,3),(6,2),(6,1),(6,0),(7,0),(8,0),(8,1),(8,2),(8,3),(8,4),(8,5),(9,6),(10,6),(11,6),(12,6),(13,6),(14,6),(14,7),(13,7),(12,7),(11,7),(10,7),(9,7),(8,7)};
+        return PathFromCoords(t, p); }
     static List<GameObject> BuildBluePath(GameObject[,] t) {
-        var p = new List<(int,int)> { (6,13),(6,12),(6,11),(6,10),(6,9),(5,8),(4,8),(3,8),(2,8),(1,8),(0,8),(0,7),(0,6),(1,6),(2,6),(3,6),(4,6),(5,6),(6,5),(6,4),(6,3),(6,2),(6,1),(6,0),(7,0),(8,0),(8,1),(8,2),(8,3),(8,4),(8,5),(9,6),(10,6),(11,6),(12,6),(13,6),(14,6),(14,7),(14,8),(13,8),(12,8),(11,8),(10,8),(9,8),(8,9),(8,10),(8,11),(8,12),(8,13),(8,14),(7,14),(7,13),(7,12),(7,11),(7,10),(7,9),(7,8) };
-        return PathFromCoords(t, p);
-    }
-    static List<GameObject> PathFromCoords(GameObject[,] t, List<(int,int)> coords) { var res = new List<GameObject>(); foreach(var c in coords) res.Add(t[c.Item1,c.Item2]); return res; }
+        var p = new List<(int,int)>{(6,13),(6,12),(6,11),(6,10),(6,9),(5,8),(4,8),(3,8),(2,8),(1,8),(0,8),(0,7),(0,6),(1,6),(2,6),(3,6),(4,6),(5,6),(6,5),(6,4),(6,3),(6,2),(6,1),(6,0),(7,0),(8,0),(8,1),(8,2),(8,3),(8,4),(8,5),(9,6),(10,6),(11,6),(12,6),(13,6),(14,6),(14,7),(14,8),(13,8),(12,8),(11,8),(10,8),(9,8),(8,9),(8,10),(8,11),(8,12),(8,13),(8,14),(7,14),(7,13),(7,12),(7,11),(7,10),(7,9),(7,8)};
+        return PathFromCoords(t, p); }
+    static List<GameObject> PathFromCoords(GameObject[,] t, List<(int,int)> c) { var r=new List<GameObject>(); foreach(var v in c) r.Add(t[v.Item1,v.Item2]); return r; }
 }

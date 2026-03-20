@@ -2,124 +2,152 @@ using UnityEngine;
 using UnityEngine.UI;
 using System.Collections;
 
+/// <summary>
+/// Simulates a 3D dice look in Unity 2D UI by:
+/// - Tipping the RectTransform on all 3 axes with extreme angles during roll
+/// - Dynamically shifting a highlight Image and shadow Image to mimic 3D lighting
+/// - Fast face flicker with deceleration, ending in a satisfying physical "snap"
+/// </summary>
 public class DiceController : MonoBehaviour
 {
-    [Header("Dot Images")]
-    public Image[] dotImages; // 0=TL,1=TR,2=ML,3=MR,4=BL,5=BR,6=C
+    [Header("Dot Images (TL,TR,ML,MR,BL,BR,C)")]
+    public Image[] dotImages;
 
-    [Header("Dice Visual Root")]
+    [Header("References")]
     public RectTransform diceRect;
+    public Image highlight;    // the top white bar child  → auto-found by name
+    public Image shadowSide;   // the right dark bar child → auto-found by name
 
-    private Vector3 _baseScale = Vector3.one;
-    private Coroutine _wobble;
+    private Vector3 _baseScale;
     private Vector2 _startPos;
 
     void Start()
     {
-        if (diceRect == null) diceRect = GetComponent<RectTransform>();
+        if (!diceRect) diceRect = GetComponent<RectTransform>();
         _baseScale = diceRect ? diceRect.localScale : Vector3.one;
-        if(diceRect) _startPos = diceRect.anchoredPosition;
+        if (diceRect) _startPos = diceRect.anchoredPosition;
+
+        // Auto-find shading children if not assigned in Inspector
+        if (!highlight)   { var t = diceRect.Find("Highlight");  if (t) highlight   = t.GetComponent<Image>(); }
+        if (!shadowSide)  { var t = diceRect.Find("ShadeSide");  if (t) shadowSide  = t.GetComponent<Image>(); }
     }
 
-    public IEnumerator RollDiceAnimation(System.Action<int> onRollComplete)
+    // ── Public roll routine ─────────────────────────────────────────
+    public IEnumerator RollDiceAnimation(System.Action<int> onComplete)
     {
-        if (diceRect == null) diceRect = GetComponent<RectTransform>();
+        if (!diceRect) diceRect = GetComponent<RectTransform>();
         _startPos = diceRect.anchoredPosition;
 
-        // Start High-Velocity Wobble
-        _wobble = StartCoroutine(PremiumWobble());
+        var wobble = StartCoroutine(Wobble3D());
 
-        float duration = 1.1f;
-        float elapsed = 0;
-        
-        while (elapsed < duration)
+        // Fast → slow flickering (0.02s → 0.20s)  total ≈ 1.1s
+        float dur = 1.1f, elapsed = 0;
+        while (elapsed < dur)
         {
-            float t = elapsed / duration;
-            // High speed flicker: 0.02s -> 0.18s
-            float interval = Mathf.Lerp(0.022f, 0.18f, t * t); 
-            
+            float t = elapsed / dur;
+            float interval = Mathf.Lerp(0.022f, 0.20f, t * t);
             ShowFace(Random.Range(1, 7));
-            PunchScale(0.15f); // Slightly harder punch
-            
+            PunchScale(0.14f);
             yield return new WaitForSeconds(interval);
             elapsed += interval;
         }
 
-        StopCoroutine(_wobble);
-        
-        // Snap to center and final result
-        if(diceRect) {
-            diceRect.anchoredPosition = _startPos;
-            diceRect.localRotation = Quaternion.identity;
-        }
+        StopCoroutine(wobble);
+
+        // Snap back position & rotation
+        if (diceRect) { diceRect.localRotation = Quaternion.identity; diceRect.anchoredPosition = _startPos; }
+        ResetShading();
 
         int result = Random.Range(1, 7);
         ShowFace(result);
-
-        // Premium Landing Snap
         yield return StartCoroutine(SnapBounce());
-
-        yield return new WaitForSeconds(0.3f);
-        onRollComplete?.Invoke(result);
+        yield return new WaitForSeconds(0.28f);
+        onComplete?.Invoke(result);
     }
 
-    public void ShowFace(int number)
+    // ── Show face ───────────────────────────────────────────────────
+    public void ShowFace(int n)
     {
         if (dotImages == null) return;
         foreach (var d in dotImages) if (d) d.enabled = false;
-        switch (number)
+        switch (n)
         {
-            case 1: En(6); break;
-            case 2: En(0); En(5); break;
-            case 3: En(0); En(6); En(5); break;
-            case 4: En(0); En(1); En(4); En(5); break;
-            case 5: En(0); En(1); En(4); En(5); En(6); break;
-            case 6: En(0); En(1); En(2); En(3); En(4); En(5); break;
+            case 1: E(6); break;
+            case 2: E(0); E(5); break;
+            case 3: E(0); E(6); E(5); break;
+            case 4: E(0); E(1); E(4); E(5); break;
+            case 5: E(0); E(1); E(4); E(5); E(6); break;
+            case 6: E(0); E(1); E(2); E(3); E(4); E(5); break;
         }
     }
+    void E(int i) { if (i < dotImages.Length && dotImages[i]) dotImages[i].enabled = true; }
 
-    void En(int i) { if (i >= 0 && i < dotImages.Length && dotImages[i]) dotImages[i].enabled = true; }
-
-    IEnumerator PremiumWobble()
+    // ── 3D Wobble with dynamic highlight/shadow shift ───────────────
+    IEnumerator Wobble3D()
     {
         float t = 0;
         while (true)
         {
-            t += Time.deltaTime * 35f; // Faster rotation
-            float x = Mathf.Sin(t * 0.9f) * 45f;
-            float y = Mathf.Cos(t * 1.1f) * 45f;
-            float z = Mathf.Sin(t * 1.4f) * 60f;
-            
-            if (diceRect) {
-                diceRect.localRotation = Quaternion.Euler(x, y, z);
-                // Random skipping motion
-                float jumpX = Mathf.Sin(t * 2.5f) * 25f;
-                float jumpY = Mathf.Abs(Mathf.Cos(t * 2.2f)) * 30f;
-                diceRect.anchoredPosition = _startPos + new Vector2(jumpX, jumpY);
+            t += Time.deltaTime * 38f;  // fast tumble speed
+
+            float xA = Mathf.Sin(t * 0.85f) * 50f;
+            float yA = Mathf.Cos(t * 1.1f)  * 55f;
+            float zA = Mathf.Sin(t * 1.45f) * 65f;
+
+            if (diceRect)
+            {
+                diceRect.localRotation = Quaternion.Euler(xA, yA, zA);
+                // throw motion: skips around
+                float jx = Mathf.Sin(t * 2.4f) * 28f;
+                float jy = Mathf.Abs(Mathf.Cos(t * 2.1f)) * 32f;
+                diceRect.anchoredPosition = _startPos + new Vector2(jx, jy);
             }
+
+            // Shift highlight upward when yA is positive (light from top)
+            // and shadow to the right when xA is positive
+            if (highlight)
+            {
+                float hiAlpha = Mathf.Lerp(0.2f, 0.65f, (Mathf.Sin(t * 0.9f) + 1f) * 0.5f);
+                highlight.color = new Color(1, 1, 1, hiAlpha);
+                var hr = highlight.GetComponent<RectTransform>();
+                float hiY = Mathf.Lerp(8, 60, (yA + 55) / 110);
+                hr.anchoredPosition = new Vector2(0, -hiY);
+            }
+            if (shadowSide)
+            {
+                float shAlpha = Mathf.Lerp(0.1f, 0.38f, (Mathf.Cos(t * 0.95f) + 1f) * 0.5f);
+                shadowSide.color = new Color(0, 0, 0, shAlpha);
+            }
+
             yield return null;
         }
+    }
+
+    void ResetShading()
+    {
+        if (highlight)  highlight.color  = new Color(1, 1, 1, 0.45f);
+        if (shadowSide) shadowSide.color = new Color(0, 0, 0, 0.18f);
     }
 
     void PunchScale(float amt) { if (diceRect) StartCoroutine(Punch(amt)); }
     IEnumerator Punch(float amt)
     {
-        float d = 0.03f; float e = 0;
-        while(e<d){ diceRect.localScale = _baseScale * (1+(amt*(e/d))); e+=Time.deltaTime; yield return null; }
-        e=0;
-        while(e<d){ diceRect.localScale = _baseScale * (1+(amt*(1-e/d))); e+=Time.deltaTime; yield return null; }
+        float d = 0.028f, e = 0;
+        while(e < d) { diceRect.localScale = _baseScale*(1+amt*(e/d)); e+=Time.deltaTime; yield return null; }
+        e = 0;
+        while(e < d) { diceRect.localScale = _baseScale*(1+amt*(1-e/d)); e+=Time.deltaTime; yield return null; }
         diceRect.localScale = _baseScale;
     }
 
     IEnumerator SnapBounce()
     {
-        float[] scales = { 0.4f, 1.35f, 0.85f, 1.15f, 0.95f, 1.0f };
-        float step = 0.05f;
-        foreach (float s in scales)
+        float[] sc = { 0.35f, 1.4f, 0.82f, 1.2f, 0.93f, 1.0f };
+        float step = 0.048f;
+        foreach (float s in sc)
         {
-            float e = 0; Vector3 f = diceRect.localScale; Vector3 t = _baseScale * s;
-            while (e < step) { diceRect.localScale = Vector3.Lerp(f, t, e / step); e += Time.deltaTime; yield return null; }
-            diceRect.localScale = t;
+            float e = 0; var from = diceRect.localScale; var to = _baseScale * s;
+            while(e < step) { diceRect.localScale = Vector3.Lerp(from, to, e/step); e+=Time.deltaTime; yield return null; }
         }
+        diceRect.localScale = _baseScale;
     }
 }
