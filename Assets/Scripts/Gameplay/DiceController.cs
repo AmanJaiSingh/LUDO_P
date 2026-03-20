@@ -10,13 +10,12 @@ using System.Collections;
 /// </summary>
 public class DiceController : MonoBehaviour
 {
-    [Header("Dot Images (TL,TR,ML,MR,BL,BR,C)")]
-    public Image[] dotImages;
+    [Header("3D Dice Face Sprites (1 to 6)")]
+    public Sprite[] diceFaces;
 
     [Header("References")]
     public RectTransform diceRect;
-    public Image highlight;    // the top white bar child  → auto-found by name
-    public Image shadowSide;   // the right dark bar child → auto-found by name
+    private Image diceImage;
 
     private Vector3 _baseScale;
     private Vector2 _startPos;
@@ -24,12 +23,9 @@ public class DiceController : MonoBehaviour
     void Start()
     {
         if (!diceRect) diceRect = GetComponent<RectTransform>();
+        diceImage = GetComponent<Image>();
         _baseScale = diceRect ? diceRect.localScale : Vector3.one;
         if (diceRect) _startPos = diceRect.anchoredPosition;
-
-        // Auto-find shading children if not assigned in Inspector
-        if (!highlight)   { var t = diceRect.Find("Highlight");  if (t) highlight   = t.GetComponent<Image>(); }
-        if (!shadowSide)  { var t = diceRect.Find("ShadeSide");  if (t) shadowSide  = t.GetComponent<Image>(); }
     }
 
     // ── Public roll routine ─────────────────────────────────────────
@@ -38,27 +34,29 @@ public class DiceController : MonoBehaviour
         if (!diceRect) diceRect = GetComponent<RectTransform>();
         _startPos = diceRect.anchoredPosition;
 
-        var wobble = StartCoroutine(Wobble3D());
+        float dur = 1.1f;
+        var rollAnim = StartCoroutine(LevitateAndSpin3D(dur));
 
-        // Fast → slow flickering (0.02s → 0.20s)  total ≈ 1.1s
-        float dur = 1.1f, elapsed = 0;
+        // Fast → slow flickering (0.02s → 0.20s)
+        float elapsed = 0;
         while (elapsed < dur)
         {
             float t = elapsed / dur;
             float interval = Mathf.Lerp(0.022f, 0.20f, t * t);
             ShowFace(Random.Range(1, 7));
-            PunchScale(0.14f);
             yield return new WaitForSeconds(interval);
             elapsed += interval;
         }
 
-        StopCoroutine(wobble);
-
-        // Snap back position & rotation
+        // Snap back position & rotation when landing
         if (diceRect) { diceRect.localRotation = Quaternion.identity; diceRect.anchoredPosition = _startPos; }
-        ResetShading();
 
         int result = Random.Range(1, 7);
+        // Boost the probability of rolling a 6 to ~25%.
+        // Base chance is 16.6%. If we didn't naturally roll a 6, a 10% force chance 
+        // adds another ~8.4%, bringing the total probability to exactly 25%.
+        if (result != 6 && Random.value < 0.1f) result = 6;
+        
         ShowFace(result);
         yield return StartCoroutine(SnapBounce());
         yield return new WaitForSeconds(0.28f);
@@ -68,75 +66,48 @@ public class DiceController : MonoBehaviour
     // ── Show face ───────────────────────────────────────────────────
     public void ShowFace(int n)
     {
-        if (dotImages == null) return;
-        foreach (var d in dotImages) if (d) d.enabled = false;
-        switch (n)
+        if (diceFaces == null || diceFaces.Length < 6) return;
+        if (!diceImage) diceImage = GetComponent<Image>();
+        
+        int idx = Mathf.Clamp(n - 1, 0, 5);
+        if (diceImage && diceFaces[idx] != null)
         {
-            case 1: E(6); break;
-            case 2: E(0); E(5); break;
-            case 3: E(0); E(6); E(5); break;
-            case 4: E(0); E(1); E(4); E(5); break;
-            case 5: E(0); E(1); E(4); E(5); E(6); break;
-            case 6: E(0); E(1); E(2); E(3); E(4); E(5); break;
+            diceImage.sprite = diceFaces[idx];
         }
     }
-    void E(int i) { if (i < dotImages.Length && dotImages[i]) dotImages[i].enabled = true; }
 
-    // ── 3D Wobble with dynamic highlight/shadow shift ───────────────
-    IEnumerator Wobble3D()
+    // ── 3D Levitation, Spin and drop ───────────────
+    IEnumerator LevitateAndSpin3D(float dur)
     {
-        float t = 0;
-        while (true)
+        float elapsed = 0;
+        while (elapsed < dur)
         {
-            t += Time.deltaTime * 38f;  // fast tumble speed
+            elapsed += Time.deltaTime;
+            float t = elapsed / dur; // 0 to 1
 
-            float xA = Mathf.Sin(t * 0.85f) * 50f;
-            float yA = Mathf.Cos(t * 1.1f)  * 55f;
-            float zA = Mathf.Sin(t * 1.45f) * 65f;
+            // 1. Levitation (Sine curve: 0 -> 1 -> 0)
+            // Peaks at t=0.5 (Scale up to 1.8x, move Y up by 160 pixels)
+            float elevation = Mathf.Sin(t * Mathf.PI); 
 
             if (diceRect)
             {
-                diceRect.localRotation = Quaternion.Euler(xA, yA, zA);
-                // throw motion: skips around
-                float jx = Mathf.Sin(t * 2.4f) * 28f;
-                float jy = Mathf.Abs(Mathf.Cos(t * 2.1f)) * 32f;
-                diceRect.anchoredPosition = _startPos + new Vector2(jx, jy);
-            }
+                // Scale up as it lifts "closer" to the camera
+                diceRect.localScale = _baseScale * Mathf.Lerp(1f, 1.8f, elevation);
 
-            // Shift highlight upward when yA is positive (light from top)
-            // and shadow to the right when xA is positive
-            if (highlight)
-            {
-                float hiAlpha = Mathf.Lerp(0.2f, 0.65f, (Mathf.Sin(t * 0.9f) + 1f) * 0.5f);
-                highlight.color = new Color(1, 1, 1, hiAlpha);
-                var hr = highlight.GetComponent<RectTransform>();
-                float hiY = Mathf.Lerp(8, 60, (yA + 55) / 110);
-                hr.anchoredPosition = new Vector2(0, -hiY);
-            }
-            if (shadowSide)
-            {
-                float shAlpha = Mathf.Lerp(0.1f, 0.38f, (Mathf.Cos(t * 0.95f) + 1f) * 0.5f);
-                shadowSide.color = new Color(0, 0, 0, shAlpha);
+                // Upwards lift + random rapid shaking 
+                float shakeX = Random.Range(-8f, 8f) * elevation; // reduced shake
+                float liftY = elevation * 160f; 
+                diceRect.anchoredPosition = _startPos + new Vector2(shakeX, liftY);
+
+                // CRITICAL: We NEVER rotate an isometric 3D Sprite on Z, X, or Y. 
+                // Doing so immediately makes it look like a flat piece of paper spinning on a desk!
+                // The true 3D "tumble" is handled by the rapid ShowFace(1..6) swaps occurring
+                // in the `RollDiceAnimation` coroutine outside of this method.
+                diceRect.localRotation = Quaternion.identity;
             }
 
             yield return null;
         }
-    }
-
-    void ResetShading()
-    {
-        if (highlight)  highlight.color  = new Color(1, 1, 1, 0.45f);
-        if (shadowSide) shadowSide.color = new Color(0, 0, 0, 0.18f);
-    }
-
-    void PunchScale(float amt) { if (diceRect) StartCoroutine(Punch(amt)); }
-    IEnumerator Punch(float amt)
-    {
-        float d = 0.028f, e = 0;
-        while(e < d) { diceRect.localScale = _baseScale*(1+amt*(e/d)); e+=Time.deltaTime; yield return null; }
-        e = 0;
-        while(e < d) { diceRect.localScale = _baseScale*(1+amt*(1-e/d)); e+=Time.deltaTime; yield return null; }
-        diceRect.localScale = _baseScale;
     }
 
     IEnumerator SnapBounce()

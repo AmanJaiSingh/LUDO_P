@@ -36,31 +36,70 @@ public class GameManager : MonoBehaviour
     public Button fullScreenRollButton;
     public Image[] profilePanels;
     public Image[] homeBaseOverlays;  // 0=Red, 1=Green, 2=Yellow, 3=Blue
-    public DiceController diceController;
+    public DiceController[] diceControllers; // 4 dice
 
-    private string[] activePlayers = { "RED", "YELLOW" };
+    public bool isVsComputerMode = false;
+    public string computerColor = "";
+
+    public string[] activePlayers = { "RED", "YELLOW" };
     private bool waitingForTokenClick = false;
     private List<Coroutine> activeGlows = new List<Coroutine>();
+    private List<Coroutine> activeTokenBlinks = new List<Coroutine>();
 
-    void Awake() { Instance = this; }
+    private bool hasCachedPositions = false;
+
+    void Awake() 
+    { 
+        Instance = this; 
+        CachePositions();
+    }
+
+    void CachePositions()
+    {
+        if (hasCachedPositions) return;
+        hasCachedPositions = true;
+
+        if (redI && redI.GetComponent<RectTransform>()) ri1 = redI.GetComponent<RectTransform>().anchoredPosition;
+        if (redII && redII.GetComponent<RectTransform>()) ri2 = redII.GetComponent<RectTransform>().anchoredPosition;
+        if (redIII && redIII.GetComponent<RectTransform>()) ri3 = redIII.GetComponent<RectTransform>().anchoredPosition;
+        if (redIV && redIV.GetComponent<RectTransform>()) ri4 = redIV.GetComponent<RectTransform>().anchoredPosition;
+
+        if (greenI && greenI.GetComponent<RectTransform>()) gi1 = greenI.GetComponent<RectTransform>().anchoredPosition;
+        if (greenII && greenII.GetComponent<RectTransform>()) gi2 = greenII.GetComponent<RectTransform>().anchoredPosition;
+        if (greenIII && greenIII.GetComponent<RectTransform>()) gi3 = greenIII.GetComponent<RectTransform>().anchoredPosition;
+        if (greenIV && greenIV.GetComponent<RectTransform>()) gi4 = greenIV.GetComponent<RectTransform>().anchoredPosition;
+
+        if (yellI && yellI.GetComponent<RectTransform>()) yi1 = yellI.GetComponent<RectTransform>().anchoredPosition;
+        if (yellII && yellII.GetComponent<RectTransform>()) yi2 = yellII.GetComponent<RectTransform>().anchoredPosition;
+        if (yellIII && yellIII.GetComponent<RectTransform>()) yi3 = yellIII.GetComponent<RectTransform>().anchoredPosition;
+        if (yellIV && yellIV.GetComponent<RectTransform>()) yi4 = yellIV.GetComponent<RectTransform>().anchoredPosition;
+
+        if (blueI && blueI.GetComponent<RectTransform>()) bi1 = blueI.GetComponent<RectTransform>().anchoredPosition;
+        if (blueII && blueII.GetComponent<RectTransform>()) bi2 = blueII.GetComponent<RectTransform>().anchoredPosition;
+        if (blueIII && blueIII.GetComponent<RectTransform>()) bi3 = blueIII.GetComponent<RectTransform>().anchoredPosition;
+        if (blueIV && blueIV.GetComponent<RectTransform>()) bi4 = blueIV.GetComponent<RectTransform>().anchoredPosition;
+    }
 
     void Start()
     {
-        // Cache base positions using UI AnchoredPosition which is immune to scaling/inactive bugs
-        if(redI) { ri1=redI.GetComponent<RectTransform>().anchoredPosition; ri2=redII.GetComponent<RectTransform>().anchoredPosition; ri3=redIII.GetComponent<RectTransform>().anchoredPosition; ri4=redIV.GetComponent<RectTransform>().anchoredPosition; }
-        if(greenI){ gi1=greenI.GetComponent<RectTransform>().anchoredPosition; gi2=greenII.GetComponent<RectTransform>().anchoredPosition; gi3=greenIII.GetComponent<RectTransform>().anchoredPosition; gi4=greenIV.GetComponent<RectTransform>().anchoredPosition; }
-        if(yellI) { yi1=yellI.GetComponent<RectTransform>().anchoredPosition; yi2=yellII.GetComponent<RectTransform>().anchoredPosition; yi3=yellIII.GetComponent<RectTransform>().anchoredPosition; yi4=yellIV.GetComponent<RectTransform>().anchoredPosition; }
-        if(blueI) { bi1=blueI.GetComponent<RectTransform>().anchoredPosition; bi2=blueII.GetComponent<RectTransform>().anchoredPosition; bi3=blueIII.GetComponent<RectTransform>().anchoredPosition; bi4=blueIV.GetComponent<RectTransform>().anchoredPosition; }
-
+        CachePositions();
         if(fullScreenRollButton) fullScreenRollButton.onClick.AddListener(OnClickToRoll);
-        if(diceController) diceController.ShowFace(1);
+        if(diceControllers != null) foreach(var d in diceControllers) if(d) d.ShowFace(1);
     }
 
     public void InitializeGame(string[] selectedPlayers)
     {
+        CachePositions();
         ResetGame();
         activePlayers = selectedPlayers;
-        playerTurn = activePlayers[0];
+        if (activePlayers != null && activePlayers.Length > 0)
+        {
+            playerTurn = activePlayers[0];
+        }
+        else
+        {
+            playerTurn = "NONE";
+        }
 
         // Hide inactive players
         string[] allColors = { "RED", "GREEN", "YELLOW", "BLUE" };
@@ -74,6 +113,14 @@ public class GameManager : MonoBehaviour
             {
                 profilePanels[idx].gameObject.SetActive(isActive);
             }
+            // Also show/hide the dice for this player
+            if (idx >= 0 && diceControllers != null && idx < diceControllers.Length && diceControllers[idx] != null)
+            {
+                // Hide the DiceContainer parent (contains both the slot backdrop + the dice)
+                var diceParent = diceControllers[idx].transform.parent;
+                if (diceParent != null) diceParent.gameObject.SetActive(isActive);
+                else diceControllers[idx].gameObject.SetActive(isActive);
+            }
         }
 
         UpdateUI();
@@ -84,9 +131,15 @@ public class GameManager : MonoBehaviour
 
     public void OnClickToRoll()
     {
-        if (waitingForTokenClick || playerTurn == "NONE" || !diceController) return;
-        fullScreenRollButton.interactable = false;
-        StartCoroutine(diceController.RollDiceAnimation(OnRollDone));
+        // Don't allow manual rolling if it's the computer's turn
+        if (isVsComputerMode && playerTurn == computerColor) return;
+        
+        if (waitingForTokenClick || playerTurn == "NONE" || diceControllers == null) return;
+        int idx = GetColorIndex(playerTurn);
+        if (idx < 0 || idx >= diceControllers.Length || !diceControllers[idx]) return;
+
+        if (fullScreenRollButton) fullScreenRollButton.interactable = false;
+        StartCoroutine(diceControllers[idx].RollDiceAnimation(OnRollDone));
     }
 
     void OnRollDone(int roll)
@@ -102,9 +155,51 @@ public class GameManager : MonoBehaviour
             Invoke(nameof(NextTurn), 1.2f); return; 
         }
 
-        // Player must now tap a token
+        // Find all valid moves
+        var p = GetPath(playerTurn);
+        List<int> validTokens = new List<int>();
+        for(int i=0; i<4; i++) {
+            if(CanMove(p, GetStepVal(playerTurn, i), roll)) validTokens.Add(i);
+        }
+
+        // AUTO-MOVE LOGIC: if there is only exactly 1 valid token you can possibly move, do it automatically!
+        if (validTokens.Count == 1) {
+            StartCoroutine(AutoClickSingleToken(playerTurn, validTokens[0]));
+            return;
+        }
+
+        // Player must now tap a token from multiple choices
         waitingForTokenClick = true;
         if(fullScreenRollButton) fullScreenRollButton.GetComponent<Image>().raycastTarget = false;
+        
+        // Highlight valid tokens
+        foreach(var idx in validTokens) {
+            var tok = GetToken(playerTurn, idx);
+            if(tok) activeTokenBlinks.Add(StartCoroutine(BlinkToken(tok)));
+        }
+    }
+
+    IEnumerator AutoClickSingleToken(string color, int tokenNum)
+    {
+        // Wait just a split second so the player registers what they rolled before the piece flies away
+        yield return new WaitForSeconds(0.4f);
+        waitingForTokenClick = true; 
+        OnTokenClicked(color, tokenNum);
+    }
+
+    IEnumerator BlinkToken(GameObject token)
+    {
+        var rt = token.GetComponent<RectTransform>();
+        if(!rt) yield break;
+        Vector3 orig = rt.localScale;
+        float t = 0;
+        while(true)
+        {
+            t += Time.deltaTime * 6f; // pulse speed
+            float s = 1f + (Mathf.Sin(t) * 0.5f + 0.5f) * 0.18f; // scale between 1.0 and 1.18
+            rt.localScale = orig * s;
+            yield return null;
+        }
     }
 
     public void OnTokenClicked(string color, int tokenNum)
@@ -119,6 +214,9 @@ public class GameManager : MonoBehaviour
         }
         if (resolved < 0) return;
 
+        // If it's a computer click, we don't need to check raycasting/waiting
+        // But for safety, standard rules apply.
+        StopTokenBlinks();
         waitingForTokenClick = false;
         ref int steps = ref GetSteps(color, resolved); var token = GetToken(color, resolved);
         int count = (steps==0 && diceResult==6) ? 1 : diceResult;
@@ -171,12 +269,27 @@ public class GameManager : MonoBehaviour
         // Stop all previous glow/blink coroutines
         foreach(var c in activeGlows) if(c != null) StopCoroutine(c);
         activeGlows.Clear();
+        StopTokenBlinks();
 
         // Profile panel highlight
         if(profilePanels != null)
             for(int i=0; i<profilePanels.Length; i++)
                 if(profilePanels[i] && profilePanels[i].gameObject.activeSelf)
                     profilePanels[i].color = new Color(1,1,1, playerTurn == GetColorFromIndex(i) ? 0.45f : 0.05f);
+
+        // Dice containers: only the current player's dice is visible
+        if(diceControllers != null)
+            for(int i=0; i<diceControllers.Length; i++)
+                if(diceControllers[i] != null)
+                {
+                    bool isMyTurn = playerTurn == GetColorFromIndex(i);
+                    // target the DiceContainer parent if it exists
+                    var diceParent = diceControllers[i].transform.parent;
+                    var target = (diceParent != null) ? diceParent.gameObject : diceControllers[i].gameObject;
+                    // only touch containers that belong to active players (already SetActive'd during InitializeGame)
+                    if(target.activeSelf || isMyTurn)
+                        target.SetActive(isMyTurn && activePlayers.Contains(GetColorFromIndex(i)));
+                }
 
         // Home base slow blink — only the active player's home glows
         if(homeBaseOverlays != null)
@@ -187,6 +300,69 @@ public class GameManager : MonoBehaviour
                     homeBaseOverlays[i].color = new Color(c.r, c.g, c.b, 0); // start transparent
                     if(mine) activeGlows.Add(StartCoroutine(BlinkHomeBase(homeBaseOverlays[i])));
                 }
+                
+        // If it's the computer's turn, trigger the AI logic
+        if(isVsComputerMode && playerTurn == computerColor)
+        {
+            if (fullScreenRollButton) {
+                fullScreenRollButton.interactable = false;
+                fullScreenRollButton.GetComponent<Image>().raycastTarget = false;
+            }
+            StartCoroutine(PlayComputerTurn());
+        }
+    }
+
+    IEnumerator PlayComputerTurn()
+    {
+        // Add a slight thinking delay before rolling
+        yield return new WaitForSeconds(1.0f);
+        
+        // Auto-Roll
+        int idx = GetColorIndex(playerTurn);
+        if (idx >= 0 && idx < diceControllers.Length && diceControllers[idx])
+        {
+            StartCoroutine(diceControllers[idx].RollDiceAnimation(OnRollDone));
+        }
+        else yield break;
+
+        // Wait until OnRollDone finishes and sets waitingForTokenClick
+        yield return new WaitUntil(() => waitingForTokenClick || playerTurn != computerColor);
+
+        // If we lost our turn (e.g., rolled 3 sixes or had no valid moves), exit.
+        if (playerTurn != computerColor || !waitingForTokenClick) yield break;
+
+        // Give a realistic delay before picking a token
+        yield return new WaitForSeconds(1.0f);
+
+        // Simple AI: Find all valid moves.
+        var p = GetPath(playerTurn);
+        List<int> validTokens = new List<int>();
+        for (int i = 0; i < 4; i++) {
+            if (CanMove(p, GetStepVal(playerTurn, i), diceResult)) validTokens.Add(i);
+        }
+
+        if (validTokens.Count > 0)
+        {
+            // Pick a token automatically. Simple approach: pick the first valid one.
+            // (You can enhance this later to prioritize scoring or killing)
+            int chosenToken = validTokens[0];
+            
+            // Prioritize pawns that are already out of the base, unless this roll is a 6 and we have no pawns out
+            bool hasPawnsOut = false;
+            foreach(var t in validTokens) if (GetStepVal(playerTurn, t) > 0) hasPawnsOut = true;
+
+            if (diceResult == 6 && !hasPawnsOut) {
+                // all pawns are at 0, validTokens[0] is fine
+            } else if (hasPawnsOut) {
+                // Try to move a pawn that's already on the board to avoid leaving them all near start
+                foreach(var t in validTokens) {
+                    if (GetStepVal(playerTurn, t) > 0) { chosenToken = t; break; }
+                }
+            }
+
+            // Simulate the click
+            OnTokenClicked(playerTurn, chosenToken);
+        }
     }
 
     IEnumerator BlinkHomeBase(Image img)
@@ -241,11 +417,24 @@ public class GameManager : MonoBehaviour
             }
         }
         
-        Vector3[] offs = { Vector3.zero, new Vector3(18,18,0), new Vector3(-18,18,0), new Vector3(0,-18,0) };
         foreach(var g in groups) {
+            bool isStacked = g.Value.Count > 1;
             for(int i=0;i<g.Value.Count;i++) {
                 var (c,idx) = g.Value[i]; var tok = GetToken(c,idx);
-                if (tok) tok.transform.position = GetPath(c)[GetStepVal(c,idx)-1].transform.position + offs[Mathf.Min(i, offs.Length-1)];
+                if (tok) {
+                    var rt = tok.GetComponent<RectTransform>();
+                    if (isStacked) {
+                        // Coin stacking: slightly scale down, offset diagonally up/right
+                        rt.localScale = Vector3.one * 0.85f;
+                        Vector3 stackOffset = new Vector3(4f * i, 6f * i, 0); 
+                        tok.transform.position = GetPath(c)[GetStepVal(c,idx)-1].transform.position + stackOffset;
+                        tok.transform.SetAsLastSibling(); // Ensure higher tokens render on top
+                    } else {
+                        // Single token: normal scale, centered
+                        rt.localScale = Vector3.one;
+                        tok.transform.position = GetPath(c)[GetStepVal(c,idx)-1].transform.position;
+                    }
+                }
             }
         }
     }
@@ -255,13 +444,50 @@ public class GameManager : MonoBehaviour
         totalRedHome = totalGreenHome = totalYellHome = totalBlueHome = 0;
         string[] allColors = { "RED", "GREEN", "YELLOW", "BLUE" };
         foreach(var c in allColors) for(int i=0;i<4;i++) ResetToken(c, i);
-        // no text to reset
+    }
+
+    /// <summary>
+    /// Full wipe: cancels all pending coroutines/invokes, resets dice faces, clears turn state.
+    /// Call this when the player quits to the main menu so the next game starts 100% fresh.
+    /// </summary>
+    public void FullReset()
+    {
+        // Cancel everything in-flight
+        StopAllCoroutines();
+        CancelInvoke();
+
+        // Clear game-flow state
+        diceResult        = 0;
+        consecutiveSixes  = 0;
+        waitingForTokenClick = false;
+        playerTurn        = "NONE";
+        activePlayers     = new string[0];
+
+        foreach(var co in activeGlows) if(co != null) StopCoroutine(co);
+        activeGlows.Clear();
+        StopTokenBlinks();
+
+        // Reset dice faces to 1 and hide all dice containers
+        if(diceControllers != null)
+            foreach(var d in diceControllers)
+                if(d != null) {
+                    d.ShowFace(1);
+                    var diceParent = d.transform.parent;
+                    var target = (diceParent != null) ? diceParent.gameObject : d.gameObject;
+                    target.SetActive(false);
+                }
+
+        // Restore roll button
+        if(fullScreenRollButton) { fullScreenRollButton.interactable = true; fullScreenRollButton.GetComponent<Image>().raycastTarget = false; }
+
+        ResetGame();
     }
 
     void ResetToken(string c, int i)
     {
         var t=GetToken(c,i); if(!t)return;
         var rt = t.GetComponent<RectTransform>();
+        if(!rt) return;
         if(c=="RED")   { rt.anchoredPosition=i switch{0=>ri1,1=>ri2,2=>ri3,_=>ri4}; if(i==0)r1=0; else if(i==1)r2=0; else if(i==2)r3=0; else r4=0; }
         if(c=="GREEN") { rt.anchoredPosition=i switch{0=>gi1,1=>gi2,2=>gi3,_=>gi4}; if(i==0)g1=0; else if(i==1)g2=0; else if(i==2)g3=0; else g4=0; }
         if(c=="YELLOW"){ rt.anchoredPosition=i switch{0=>yi1,1=>yi2,2=>yi3,_=>yi4}; if(i==0)y1=0; else if(i==1)y2=0; else if(i==2)y3=0; else y4=0; }
@@ -301,5 +527,17 @@ public class GameManager : MonoBehaviour
         var p=GetPath(c); 
         for(int i=0;i<4;i++) if(CanMove(p,GetStepVal(c,i),r)) return true; 
         return false; 
+    }
+
+    void StopTokenBlinks()
+    {
+        foreach(var c in activeTokenBlinks) if(c != null) StopCoroutine(c);
+        activeTokenBlinks.Clear();
+        // Reset scale of all tokens to Vector3.one to be safe
+        string[] allColors = { "RED", "GREEN", "YELLOW", "BLUE" };
+        foreach(var c in allColors) 
+            foreach(var t in GetAllTokenObjects(c)) 
+                if(t && t.GetComponent<RectTransform>()) 
+                    t.GetComponent<RectTransform>().localScale = Vector3.one;
     }
 }

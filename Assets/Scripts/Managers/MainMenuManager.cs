@@ -25,17 +25,40 @@ public class MainMenuManager : MonoBehaviour
     public Toggle toggleRed; public Toggle toggleGreen; public Toggle toggleYellow; public Toggle toggleBlue;
     public Button btnStart3Player; public Button btnBackFrom3P;
 
+    [Header("Mode Selection Panels")]
+    public GameObject panelModeSelect;
+    public GameObject panelVsCompColor;
+
+    [Header("Mode Selection Buttons")]
+    public Button btnVsComp; public Button btnPassPlay; public Button btnMultiplayer;
+    
+    [Header("Vs Comp Option Buttons")]
+    public Button btnCompRed; public Button btnCompGreen; public Button btnCompYellow; public Button btnCompBlue;
+    public Button btnBackFromCompColor;
+
     [Header("Quit System")]
     public GameObject popupQuit;
     public Button btnQuitTopLeft; public Button btnQuitYes; public Button btnQuitNo;
 
     void Start()
     {
-        ShowPanelPlayerCount();
+        ShowPanelModeSelect();
         if (popupQuit) popupQuit.SetActive(false);
 
-        // Register button listeners with juicy bounce animations
-        AddJuice(btn2P, ShowPanelPlayerCount); // Initialize state
+        // --- Mode Select ---
+        AddJuice(btnVsComp, ShowPanelVsCompColor);
+        AddJuice(btnPassPlay, ShowPanelPlayerCount);
+        // Multiplayer is disabled/coming soon, but we can animate it
+        if(btnMultiplayer) AddJuice(btnMultiplayer, () => { /* doing nothing for now */ });
+
+        // --- Vs Computer Color Select ---
+        AddJuice(btnCompRed, () => StartVsComputer("RED"));
+        AddJuice(btnCompGreen, () => StartVsComputer("GREEN"));
+        AddJuice(btnCompYellow, () => StartVsComputer("YELLOW"));
+        AddJuice(btnCompBlue, () => StartVsComputer("BLUE"));
+        AddJuice(btnBackFromCompColor, ShowPanelModeSelect);
+
+        // --- Pass n Play ---
         AddJuice(btn2P, ShowPanel2Player);
         AddJuice(btn3P, ShowPanel3Player);
         AddJuice(btn4P, Start4PlayerGame);
@@ -47,6 +70,7 @@ public class MainMenuManager : MonoBehaviour
         AddJuice(btnStart3Player, Start3PlayerGame);
         AddJuice(btnBackFrom3P, ShowPanelPlayerCount);
 
+        // --- Quit ---
         AddJuice(btnQuitTopLeft, ShowQuitPopup);
         AddJuice(btnQuitNo, HideQuitPopup);
         AddJuice(btnQuitYes, ConfirmQuit);
@@ -74,25 +98,55 @@ public class MainMenuManager : MonoBehaviour
         action.Invoke();
     }
 
-    public void ShowPanelPlayerCount()
+    public void ShowPanelModeSelect()
     {
-        panelPlayerCount.SetActive(true);
+        if(panelModeSelect) panelModeSelect.SetActive(true);
+        if(panelVsCompColor) panelVsCompColor.SetActive(false);
+        if(panelPlayerCount) panelPlayerCount.SetActive(false);
         if(panel2PlayerOptions) panel2PlayerOptions.SetActive(false);
         if(panel3PlayerOptions) panel3PlayerOptions.SetActive(false);
         if(btnQuitTopLeft) btnQuitTopLeft.gameObject.SetActive(false);
     }
 
+    public void ShowPanelVsCompColor()
+    {
+        if(panelModeSelect) panelModeSelect.SetActive(false);
+        if(panelVsCompColor) panelVsCompColor.SetActive(true);
+    }
+
+    public void ShowPanelPlayerCount()
+    {
+        if(panelModeSelect) panelModeSelect.SetActive(false);
+        if(panelPlayerCount) panelPlayerCount.SetActive(true);
+        if(panel2PlayerOptions) panel2PlayerOptions.SetActive(false);
+        if(panel3PlayerOptions) panel3PlayerOptions.SetActive(false);
+    }
+
     public void ShowPanel2Player()
     {
-        panelPlayerCount.SetActive(false);
+        if(panelPlayerCount) panelPlayerCount.SetActive(false);
         if(panel2PlayerOptions) panel2PlayerOptions.SetActive(true);
     }
 
     public void ShowPanel3Player()
     {
-        panelPlayerCount.SetActive(false);
+        if(panelPlayerCount) panelPlayerCount.SetActive(false);
         if(panel3PlayerOptions) panel3PlayerOptions.SetActive(true);
         Check3PlayerSelection();
+    }
+
+    private void StartVsComputer(string playerColor)
+    {
+        string compColor = playerColor == "RED" ? "YELLOW" : playerColor == "YELLOW" ? "RED" : playerColor == "GREEN" ? "BLUE" : "GREEN";
+        
+        var gm = GameManager.Instance;
+        if (gm == null) gm = FindObjectOfType<GameManager>(true);
+
+        if (gm != null) {
+            gm.isVsComputerMode = true;
+            gm.computerColor = compColor;
+        }
+        StartGame(new string[] { playerColor, compColor });
     }
 
     public void Select2Player_RedVsYellow() { StartGame(new string[] { "RED", "YELLOW" }); }
@@ -125,12 +179,46 @@ public class MainMenuManager : MonoBehaviour
     private void StartGame(string[] activeColors)
     {
         if (menuRoot) menuRoot.SetActive(false); 
-        gameCanvas.SetActive(true);
+        if (gameCanvas) gameCanvas.SetActive(true);
         if (btnQuitTopLeft) btnQuitTopLeft.gameObject.SetActive(true);
-        if (GameManager.Instance != null) GameManager.Instance.InitializeGame(activeColors);
+        
+        var gm = GameManager.Instance;
+        if (gm == null) gm = FindObjectOfType<GameManager>(true);
+
+        if (gm != null)
+        {
+            if (!gm.gameObject.activeSelf) gm.gameObject.SetActive(true);
+
+            // If it's NOT a vs computer start call, ensure the flag is cleared
+            if (activeColors.Length != 2 || (gm.activePlayers != null && !gm.isVsComputerMode)) {
+                 if (UnityEngine.EventSystems.EventSystem.current != null) {
+                     string caller = UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject?.name;
+                     if (caller != null && !caller.StartsWith("Btn_C_")) {
+                         gm.isVsComputerMode = false;
+                     }
+                 }
+            }
+
+            gm.InitializeGame(activeColors);
+        }
+        else
+        {
+            Debug.LogError("[MainMenuManager] GameManager.Instance is NULL! Cannot initialize game logic.");
+        }
     }
 
     private void ShowQuitPopup() { if (popupQuit) popupQuit.SetActive(true); }
     private void HideQuitPopup() { if (popupQuit) popupQuit.SetActive(false); }
-    private void ConfirmQuit() { HideQuitPopup(); if (gameCanvas) gameCanvas.SetActive(false); if (menuRoot) menuRoot.SetActive(true); ShowPanelPlayerCount(); }
+    private void ConfirmQuit()
+    {
+        HideQuitPopup();
+        // Wipe ALL game state (dice, coroutines, tokens, turn) before returning to menu
+        if (GameManager.Instance != null) {
+            GameManager.Instance.isVsComputerMode = false;
+            GameManager.Instance.FullReset();
+        }
+        if (gameCanvas) gameCanvas.SetActive(false);
+        if (menuRoot) menuRoot.SetActive(true);
+        ShowPanelModeSelect();
+    }
 }

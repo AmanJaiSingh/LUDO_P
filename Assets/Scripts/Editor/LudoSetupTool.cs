@@ -6,13 +6,99 @@ using System.Collections.Generic;
 
 public class LudoSetupTool : EditorWindow
 {
-    [MenuItem("Ludo/Magic One-Click Setup")]
+    [MenuItem("Ludo/Magic One-Click Setup (RESETS GAME)")]
     public static void ShowWindow() => SetupGame();
+
+    [MenuItem("Ludo/Add Zooming Backgrounds (Safe)")]
+    public static void AddZoomingBackgroundsOnly()
+    {
+        var menuArt = TryLoadSprite("Assets/Art/menu-bg.png");
+        var boardBgArt = TryLoadSprite("Assets/Art/bgb-img.png");
+
+        // 1. Menu Canvas
+        var menuCan = GameObject.Find("MenuCanvas");
+        if (menuCan != null && menuArt != null)
+        {
+            var menuRoot = menuCan.transform.Find("MenuRoot");
+            if (menuRoot != null) {
+                var oldBg = menuRoot.Find("BGLayer"); if (oldBg) DestroyImmediate(oldBg.gameObject);
+                
+                var bgLayer = MakeRT("BGLayer", menuRoot); bgLayer.transform.SetAsFirstSibling();
+                Stretch(bgLayer.GetComponent<RectTransform>());
+                
+                var bgImg = bgLayer.AddComponent<Image>(); bgImg.sprite = menuArt;
+                var arf = bgLayer.AddComponent<AspectRatioFitter>();
+                arf.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+                arf.aspectRatio = (float)menuArt.texture.width / menuArt.texture.height;
+            }
+        }
+
+        // 2. Ludo (Game) Canvas
+        var ludoCan = GameObject.Find("LudoCanvas");
+        if (ludoCan != null && boardBgArt != null)
+        {
+            var board = ludoCan.transform.Find("Board");
+            if (board != null) {
+                var oldBg = ludoCan.transform.Find("BGLayer"); if (oldBg) DestroyImmediate(oldBg.gameObject);
+                
+                var bgLayer = MakeRT("BGLayer", ludoCan.transform);
+                // Move it behind the Board
+                bgLayer.transform.SetSiblingIndex(board.GetSiblingIndex());
+                Stretch(bgLayer.GetComponent<RectTransform>());
+                
+                var bgImg = bgLayer.AddComponent<Image>(); bgImg.sprite = boardBgArt;
+                var arf = bgLayer.AddComponent<AspectRatioFitter>();
+                arf.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+                arf.aspectRatio = (float)boardBgArt.texture.width / boardBgArt.texture.height;
+            }
+        }
+
+        Debug.Log("✅ Added zooming backgrounds (Envelope Parent) safely to both Menus!");
+    }
+
+    [MenuItem("Ludo/Apply 3D Dice (Safe)")]
+    public static void Apply3DDiceOnly()
+    {
+        var diceArts = new Sprite[6];
+        for (int i = 0; i < 6; i++) diceArts[i] = TryLoadSprite($"Assets/Art/dice_{i+1}.png");
+
+        var allDice = Resources.FindObjectsOfTypeAll<DiceController>();
+        int count = 0;
+        foreach (var dc in allDice)
+        {
+            // Ignore prefabs, only touch scene objects
+            if (dc.gameObject.scene.rootCount == 0) continue;
+
+            // Remove old procedural 3D elements
+            var h = dc.transform.Find("Highlight"); if (h) DestroyImmediate(h.gameObject);
+            var ss = dc.transform.Find("ShadeSide"); if (ss) DestroyImmediate(ss.gameObject);
+            var sh = dc.transform.Find("Shade"); if (sh) DestroyImmediate(sh.gameObject);
+            for (int i = 0; i < 7; i++) {
+                var dot = dc.transform.Find("D" + i); if (dot) DestroyImmediate(dot.gameObject);
+            }
+
+            // Setup new Image properly
+            var img = dc.GetComponent<Image>();
+            if (img) {
+                img.sprite = diceArts[5];
+                img.color = Color.white;
+                img.preserveAspect = true;
+                // remove the sliced type if it was sliced
+                img.type = Image.Type.Simple; 
+            }
+
+            dc.diceFaces = diceArts;
+            count++;
+        }
+
+        Debug.Log($"✅ Successfully upgraded {count} Dice to true 3D Sprites!");
+    }
 
     static float CELL = 70f;
     // Safe area top padding (phone notch ~ 80px in 1920 reference)
     const float NOTCH_PAD = 90f;
-    static Sprite knob, uiSpr, boardArt, menuArt;
+    static Sprite knob, uiSpr, boardArt, menuArt, gameBgArt;
+    static Sprite[] diceArts;
 
     static void SetupGame()
     {
@@ -20,6 +106,10 @@ public class LudoSetupTool : EditorWindow
         uiSpr  = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
         boardArt = TryLoadSprite("Assets/Art/ludo-board.jpg");
         menuArt  = TryLoadSprite("Assets/Art/menu-bg.png");
+        gameBgArt = TryLoadSprite("Assets/Art/bgb-img.png");
+        
+        diceArts = new Sprite[6];
+        for (int i = 0; i < 6; i++) diceArts[i] = TryLoadSprite($"Assets/Art/dice_{i+1}.png");
 
         // --- Clean scene ---
         Destroy("LudoCanvas"); Destroy("MenuCanvas"); Destroy("GameManager"); Destroy("EventSystem");
@@ -36,6 +126,19 @@ public class LudoSetupTool : EditorWindow
         //  BOARD CANVAS
         // ═══════════════════════════════════════════════════
         var canGO = MakeCanvas("LudoCanvas", 0); canGO.SetActive(false);
+
+        // --- Game Background ---
+        var gBgLayer = MakeRT("BGLayer", canGO.transform); Stretch(gBgLayer.GetComponent<RectTransform>());
+        gBgLayer.AddComponent<Image>().color = new Color(0.05f, 0.08f, 0.14f); // solid dark underlay
+        
+        var gBg = MakeRT("BG", gBgLayer.transform); Stretch(gBg.GetComponent<RectTransform>());
+        var gBgImg = gBg.AddComponent<Image>();
+        gBgImg.sprite = gameBgArt;
+        
+        var garf = gBg.AddComponent<AspectRatioFitter>();
+        garf.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+        if (gameBgArt != null && gameBgArt.texture != null)
+            garf.aspectRatio = (float)gameBgArt.texture.width / gameBgArt.texture.height;
 
         // Board (centered, board rises up a bit to leave HUD room)
         var boardGO = MakeRT("Board", canGO.transform);
@@ -112,60 +215,37 @@ public class LudoSetupTool : EditorWindow
             gm.homeBaseOverlays[i] = ovI;
         }
 
-        // ── Player Panels – near their base colors on the board ──
+        // ── Player Panels & 3D Dice ──
         gm.profilePanels = new Image[4];
-        // Red → just above top-left of board
-        // Board half-size = 15*70/2 = 525; board Y-center = 80 → top edge = 605, bottom edge = -445
-        CreateProfile(canGO.transform, "P1", pc[0], new Vector2(-510, 610), new Vector2(0,1), new Vector2(0,1), out gm.profilePanels[0]);
-        CreateProfile(canGO.transform, "P2", pc[1], new Vector2( 510, 610), new Vector2(1,1), new Vector2(1,1), out gm.profilePanels[1]);
-        CreateProfile(canGO.transform, "P3", pc[2], new Vector2( 510, -450), new Vector2(1,0), new Vector2(1,0), out gm.profilePanels[2]);
-        CreateProfile(canGO.transform, "P4", pc[3], new Vector2(-510, -450), new Vector2(0,0), new Vector2(0,0), out gm.profilePanels[3]);
+        gm.diceControllers = new DiceController[4];
 
-        // ── 3D Dice ──
-        var diceArea = MakeRT("DiceArea", canGO.transform);
-        var daR = diceArea.GetComponent<RectTransform>();
-        daR.anchorMin = daR.anchorMax = new Vector2(0.5f, 0); daR.pivot = new Vector2(0.5f, 0);
-        daR.sizeDelta = new Vector2(800, 300); daR.anchoredPosition = new Vector2(0, 20);
+        // ── Player Panels & 3D Dice ──────────────────────────────────────────
+        // Canvas ref: 1080×1920. Board: 1050px wide centred at (0,80).
+        // Horizontal space is almost nil, so Profile+Dice live above/below the board.
+        // Left  side (P1 Red, P4 Blue) :  Profile | gap | DiceContainer
+        //   Profile centre X = -370,  DiceContainer centre X = -155
+        // Right side (P2 Green, P3 Yellow): DiceContainer | gap | Profile
+        //   DiceContainer centre X = +155, Profile centre X = +370
+        // Top  Y = 760  (board top  ≈ +605, margin ≈155px)
+        // Bottom Y = -575 (board bottom ≈ -445, margin ≈130px)
+        // DiceContainer is a wrapper that parents both DiceSlot + Dice;
+        //   hiding the container automatically hides both.
 
-        var diceGO  = MakeRT("Dice", diceArea.transform);
-        var drt     = diceGO.GetComponent<RectTransform>();
-        drt.anchorMin = drt.anchorMax = new Vector2(0.5f, 0.5f);
-        drt.sizeDelta = new Vector2(190, 190); drt.anchoredPosition = new Vector2(0, 60);
+        // Red (P1) — top-left: Profile | DiceContainer
+        CreateProfile(canGO.transform, "P1", pc[0], new Vector2(-370, 760), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), out gm.profilePanels[0]);
+        { var c = MakeDiceContainer(canGO.transform, "DC1", new Vector2(-155, 760)); MakeDiceSlot(c, "Slot", pc[0]); Make3DDice(c, "Dice1", out gm.diceControllers[0]); }
 
-        // 3D Dice: dark rounded body
-        var diceBody = diceGO.AddComponent<Image>(); diceBody.sprite = uiSpr;
-        diceBody.type = Image.Type.Sliced; diceBody.color = new Color(0.93f, 0.88f, 0.82f);
-        diceGO.AddComponent<Shadow>().effectDistance = new Vector2(8, -8);
-        // Inner shading panel (bottom-right shadow for 3D look)
-        var shade = MakeRT("Shade", diceGO.transform); Stretch(shade.GetComponent<RectTransform>());
-        shade.AddComponent<Image>().sprite = uiSpr; shade.GetComponent<Image>().color = new Color(0,0,0,0.08f);
-        shade.GetComponent<Image>().type = Image.Type.Sliced;
-        // Top highlight bar for 3D bevel
-        var hi = MakeRT("Highlight", diceGO.transform);
-        var hiR = hi.GetComponent<RectTransform>(); hiR.anchorMin=new Vector2(0,1); hiR.anchorMax=new Vector2(1,1);
-        hiR.pivot=new Vector2(0.5f,1); hiR.sizeDelta=new Vector2(0,32); hiR.anchoredPosition=new Vector2(0,-8);
-        hi.AddComponent<Image>().color = new Color(1,1,1,0.45f);
-        // Right shadow bar for 3D bevel
-        var sv = MakeRT("ShadeSide", diceGO.transform);
-        var svR = sv.GetComponent<RectTransform>(); svR.anchorMin=new Vector2(1,0); svR.anchorMax=new Vector2(1,1);
-        svR.pivot=new Vector2(1,0.5f); svR.sizeDelta=new Vector2(24,0); svR.anchoredPosition=new Vector2(-6,0);
-        sv.AddComponent<Image>().color = new Color(0,0,0,0.18f);
+        // Green (P2) — top-right: DiceContainer | Profile
+        { var c = MakeDiceContainer(canGO.transform, "DC2", new Vector2(155, 760));  MakeDiceSlot(c, "Slot", pc[1]); Make3DDice(c, "Dice2", out gm.diceControllers[1]); }
+        CreateProfile(canGO.transform, "P2", pc[1], new Vector2(370, 760),  new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), out gm.profilePanels[1]);
 
-        var dc = diceGO.AddComponent<DiceController>(); dc.diceRect = drt;
-        gm.diceController = dc;
+        // Yellow (P3) — bottom-right: DiceContainer | Profile
+        { var c = MakeDiceContainer(canGO.transform, "DC3", new Vector2(155, -575)); MakeDiceSlot(c, "Slot", pc[2]); Make3DDice(c, "Dice3", out gm.diceControllers[2]); }
+        CreateProfile(canGO.transform, "P3", pc[2], new Vector2(370, -575), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), out gm.profilePanels[2]);
 
-        // Dots
-        dc.dotImages = new Image[7];
-        Vector2[] dp = { new(-50, 50), new(50, 50), new(-50, 0), new(50, 0), new(-50, -50), new(50, -50), new(0, 0) };
-        for (int i = 0; i < 7; i++)
-        {
-            var d = new GameObject("D" + i, typeof(RectTransform));
-            d.transform.SetParent(diceGO.transform, false);
-            var di = d.AddComponent<Image>(); di.sprite = knob; di.color = new Color(0.12f, 0.08f, 0.08f);
-            d.GetComponent<RectTransform>().sizeDelta = new Vector2(32, 32);
-            d.GetComponent<RectTransform>().anchoredPosition = dp[i];
-            dc.dotImages[i] = di; di.enabled = false;
-        }
+        // Blue (P4) — bottom-left: Profile | DiceContainer
+        CreateProfile(canGO.transform, "P4", pc[3], new Vector2(-370, -575), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), out gm.profilePanels[3]);
+        { var c = MakeDiceContainer(canGO.transform, "DC4", new Vector2(-155, -575)); MakeDiceSlot(c, "Slot", pc[3]); Make3DDice(c, "Dice4", out gm.diceControllers[3]); }
 
         // HUD overlay (invisible roll button covers full screen for tap-to-roll)
         var hud = MakeRT("HUD", canGO.transform); Stretch(hud.GetComponent<RectTransform>());
@@ -184,8 +264,17 @@ public class LudoSetupTool : EditorWindow
         var menuRoot = MakeRT("MenuRoot", menuCanGO.transform); Stretch(menuRoot.GetComponent<RectTransform>());
         mmm.menuRoot = menuRoot;
 
-        var mBg = MakeRT("BG", menuRoot.transform); Stretch(mBg.GetComponent<RectTransform>());
-        mBg.AddComponent<Image>().sprite = menuArt;
+        var mBgLayer = MakeRT("BGLayer", menuRoot.transform); Stretch(mBgLayer.GetComponent<RectTransform>());
+        mBgLayer.AddComponent<Image>().color = new Color(0.05f, 0.08f, 0.14f); // solid dark underlay
+
+        var mBg = MakeRT("BG", mBgLayer.transform); Stretch(mBg.GetComponent<RectTransform>());
+        var mBgImg = mBg.AddComponent<Image>();
+        mBgImg.sprite = menuArt;
+        
+        var marf = mBg.AddComponent<AspectRatioFitter>();
+        marf.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+        if (menuArt != null && menuArt.texture != null)
+            marf.aspectRatio = (float)menuArt.texture.width / menuArt.texture.height;
 
         var title = MakeRT("Title", menuRoot.transform);
         var titR = title.GetComponent<RectTransform>();
@@ -196,7 +285,44 @@ public class LudoSetupTool : EditorWindow
         titT.fontStyle = FontStyles.Bold; titT.color = new Color(1, 0.84f, 0);
         title.AddComponent<Shadow>().effectDistance = new Vector2(6, -6);
 
-        // --- Player Count Panel ---
+        // --- Mode Select Panel (New Landing Page) ---
+        var pMode = MakeRT("Panel_ModeSelect", menuRoot.transform);
+        var pMR = pMode.GetComponent<RectTransform>();
+        pMR.anchorMin = pMR.anchorMax = pMR.pivot = new Vector2(0.5f, 0.5f);
+        pMR.anchoredPosition = new Vector2(0, -50);
+        mmm.panelModeSelect = pMode;
+
+        mmm.btnVsComp = MakeGoldBtn("Btn_VsComp", pMode.transform, "VS COMPUTER", new Vector2(0, 120));
+        mmm.btnPassPlay = MakeGoldBtn("Btn_PassPlay", pMode.transform, "PASS 'N PLAY", new Vector2(0, -60));
+        mmm.btnMultiplayer = MakeGoldBtn("Btn_Multi", pMode.transform, "MULTIPLAYER (Soon)", new Vector2(0, -240));
+        // Gray out multiplayer
+        mmm.btnMultiplayer.interactable = false;
+        mmm.btnMultiplayer.GetComponent<Image>().color = new Color(0.2f, 0.2f, 0.2f, 0.8f);
+        mmm.btnMultiplayer.transform.Find("Text").GetComponent<TextMeshProUGUI>().color = new Color(0.5f, 0.5f, 0.5f, 0.5f);
+        mmm.btnMultiplayer.transform.Find("Rim").GetComponent<Image>().color = new Color(0.3f, 0.3f, 0.3f, 0.8f);
+
+        // --- Vs Computer Color Select Panel ---
+        var pComp = MakeRT("Panel_VsCompColor", menuRoot.transform);
+        pComp.GetComponent<RectTransform>().anchorMin = pComp.GetComponent<RectTransform>().anchorMax = new Vector2(0.5f, 0.5f);
+        pComp.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -50);
+        mmm.panelVsCompColor = pComp;
+
+        var txtComp = MakeRT("Txt", pComp.transform);
+        txtComp.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 240);
+        txtComp.GetComponent<RectTransform>().sizeDelta = new Vector2(800, 100);
+        var tComp = txtComp.AddComponent<TextMeshProUGUI>(); tComp.text = "CHOOSE YOUR COLOR";
+        tComp.fontSize = 50; tComp.alignment = TextAlignmentOptions.Center; tComp.fontStyle = FontStyles.Bold; tComp.color = Color.white;
+
+        // Big color squares for picking color
+        mmm.btnCompRed    = MakeSquareColorBtn("Btn_C_R", pComp.transform, "RED",    new Vector2(-150,  60), pc[0]);
+        mmm.btnCompGreen  = MakeSquareColorBtn("Btn_C_G", pComp.transform, "GREEN",  new Vector2( 150,  60), pc[1]);
+        mmm.btnCompYellow = MakeSquareColorBtn("Btn_C_Y", pComp.transform, "YELLOW", new Vector2(-150, -220), pc[2]);
+        mmm.btnCompBlue   = MakeSquareColorBtn("Btn_C_B", pComp.transform, "BLUE",   new Vector2( 150, -220), pc[3]);
+        
+        mmm.btnBackFromCompColor = MakeGoldBtn("Btn_BackComp", pComp.transform, "← BACK", new Vector2(0, -420));
+        mmm.btnBackFromCompColor.GetComponent<RectTransform>().sizeDelta = new Vector2(680, 100); // smaller back button
+
+        // --- Player Count Panel (Pass N Play) ---
         var pCount = MakeRT("Panel_Count", menuRoot.transform);
         var pCR = pCount.GetComponent<RectTransform>();
         pCR.anchorMin = pCR.anchorMax = pCR.pivot = new Vector2(0.5f, 0.5f);
@@ -235,7 +361,7 @@ public class LudoSetupTool : EditorWindow
         mmm.btnStart3Player = MakeGoldBtn("Btn_Start3", p3P.transform, "START GAME ▶", new Vector2(0, -260));
         mmm.btnBackFrom3P   = MakeGoldBtn("Btn_Back3P", p3P.transform, "← BACK",       new Vector2(0, -420));
 
-        p2P.SetActive(false); p3P.SetActive(false);
+        pComp.SetActive(false); pCount.SetActive(false); p2P.SetActive(false); p3P.SetActive(false);
 
         // ── Quit Button → TOP RIGHT, notch-safe ──
         var qBtn = MakeRT("Btn_Quit", menuCanGO.transform);
@@ -285,27 +411,54 @@ public class LudoSetupTool : EditorWindow
     {
         var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(680, 128);
         var bg = g.AddComponent<Image>(); bg.sprite = uiSpr; bg.type = Image.Type.Sliced; bg.color = new Color(0.08f, 0.12f, 0.2f);
+        g.AddComponent<Shadow>().effectDistance = new Vector2(0, -6); g.GetComponent<Shadow>().effectColor = new Color(0,0,0,0.5f);
+        
         var rim = MakeRT("Rim", g.transform); var rimR = rim.GetComponent<RectTransform>(); Stretch(rimR);
-        rimR.offsetMin = new Vector2(-3, -3); rimR.offsetMax = new Vector2(3, 3);
+        rimR.offsetMin = new Vector2(-4, -4); rimR.offsetMax = new Vector2(4, 4);
         rim.AddComponent<Image>().sprite = uiSpr; rim.GetComponent<Image>().type = Image.Type.Sliced; rim.GetComponent<Image>().color = new Color(1, 0.84f, 0);
         rim.transform.SetAsFirstSibling();
+        
         var t = MakeRT("Text", g.transform); Stretch(t.GetComponent<RectTransform>());
         var txt = t.AddComponent<TextMeshProUGUI>(); txt.text = text; txt.fontSize = 52;
         txt.alignment = TextAlignmentOptions.Center; txt.fontStyle = FontStyles.Bold; txt.color = new Color(1, 0.92f, 0.5f);
+        t.AddComponent<Shadow>().effectDistance = new Vector2(2, -2);
         return g.AddComponent<Button>();
     }
 
     static Button MakeColorBtn(string n, Transform p, string text, Vector2 pos, Color c)
     {
         var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(680, 128);
-        var bg = g.AddComponent<Image>(); bg.sprite = uiSpr; bg.type = Image.Type.Sliced; bg.color = c * 0.6f;
+        var bg = g.AddComponent<Image>(); bg.sprite = uiSpr; bg.type = Image.Type.Sliced; bg.color = c * 0.7f;
+        g.AddComponent<Shadow>().effectDistance = new Vector2(0, -6); g.GetComponent<Shadow>().effectColor = new Color(0,0,0,0.5f);
+        
         var rim = MakeRT("Rim", g.transform); Stretch(rim.GetComponent<RectTransform>());
-        rim.GetComponent<RectTransform>().offsetMin = new Vector2(-3, -3); rim.GetComponent<RectTransform>().offsetMax = new Vector2(3, 3);
+        rim.GetComponent<RectTransform>().offsetMin = new Vector2(-4, -4); rim.GetComponent<RectTransform>().offsetMax = new Vector2(4, 4);
         rim.AddComponent<Image>().sprite = uiSpr; rim.GetComponent<Image>().type = Image.Type.Sliced; rim.GetComponent<Image>().color = c;
         rim.transform.SetAsFirstSibling();
+        
         var t = MakeRT("Text", g.transform); Stretch(t.GetComponent<RectTransform>());
         var txt = t.AddComponent<TextMeshProUGUI>(); txt.text = text; txt.fontSize = 52;
         txt.alignment = TextAlignmentOptions.Center; txt.fontStyle = FontStyles.Bold; txt.color = Color.white;
+        t.AddComponent<Shadow>().effectDistance = new Vector2(2, -2);
+        return g.AddComponent<Button>();
+    }
+
+    // New helper for square color selection buttons
+    static Button MakeSquareColorBtn(string n, Transform p, string text, Vector2 pos, Color c)
+    {
+        var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(260, 260); // huge square
+        var bg = g.AddComponent<Image>(); bg.sprite = uiSpr; bg.type = Image.Type.Sliced; bg.color = c * 0.75f;
+        g.AddComponent<Shadow>().effectDistance = new Vector2(0, -6); g.GetComponent<Shadow>().effectColor = new Color(0,0,0,0.5f);
+        
+        var rim = MakeRT("Rim", g.transform); Stretch(rim.GetComponent<RectTransform>());
+        rim.GetComponent<RectTransform>().offsetMin = new Vector2(-5, -5); rim.GetComponent<RectTransform>().offsetMax = new Vector2(5, 5);
+        rim.AddComponent<Image>().sprite = uiSpr; rim.GetComponent<Image>().type = Image.Type.Sliced; rim.GetComponent<Image>().color = c;
+        rim.transform.SetAsFirstSibling();
+        
+        var t = MakeRT("Text", g.transform); Stretch(t.GetComponent<RectTransform>());
+        var txt = t.AddComponent<TextMeshProUGUI>(); txt.text = text; txt.fontSize = 52;
+        txt.alignment = TextAlignmentOptions.Center; txt.fontStyle = FontStyles.Bold; txt.color = Color.white;
+        t.AddComponent<Shadow>().effectDistance = new Vector2(2, -2);
         return g.AddComponent<Button>();
     }
 
@@ -353,13 +506,77 @@ public class LudoSetupTool : EditorWindow
         lblT.alignment = TextAlignmentOptions.Left;
     }
 
+    // ── Dice Container: wrapper parent for DiceSlot + Dice ──────────────────
+    static Transform MakeDiceContainer(Transform parent, string name, Vector2 pos)
+    {
+        var go = MakeRT(name, parent);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = new Vector2(200, 200);
+        return go.transform;
+    }
+
+    // ── Decorative slot background (child of DiceContainer) ─────────────────
+    static void MakeDiceSlot(Transform container, string name, Color playerColor)
+    {
+        var go = MakeRT(name, container);
+        var rt = go.GetComponent<RectTransform>(); Stretch(rt);
+
+        // Dark glass body
+        var bg = go.AddComponent<Image>(); bg.sprite = uiSpr; bg.type = Image.Type.Sliced;
+        bg.color = new Color(0.05f, 0.08f, 0.16f, 0.88f);
+        go.AddComponent<Shadow>().effectDistance = new Vector2(6, -6);
+
+        // Coloured border rim
+        var rim = MakeRT("Rim", go.transform);
+        var rimR = rim.GetComponent<RectTransform>(); Stretch(rimR);
+        rimR.offsetMin = new Vector2(-4, -4); rimR.offsetMax = new Vector2(4, 4);
+        var rimI = rim.AddComponent<Image>(); rimI.sprite = uiSpr; rimI.type = Image.Type.Sliced;
+        rimI.color = new Color(playerColor.r, playerColor.g, playerColor.b, 0.7f);
+        rim.transform.SetAsFirstSibling();
+
+        // Subtle inner highlight
+        var hi = MakeRT("SlotHi", go.transform);
+        var hiR = hi.GetComponent<RectTransform>(); Stretch(hiR);
+        hiR.offsetMin = new Vector2(5, 5); hiR.offsetMax = new Vector2(-5, -5);
+        hi.AddComponent<Image>().color = new Color(1, 1, 1, 0.04f);
+    }
+
+    // ── 3D Dice (child of DiceContainer) ────────────────────────────────────
+    static void Make3DDice(Transform container, string title, out DiceController dc)
+    {
+        var diceGO = MakeRT(title, container);
+        var drt    = diceGO.GetComponent<RectTransform>();
+        drt.anchorMin = drt.anchorMax = drt.pivot = new Vector2(0.5f, 0.5f);
+        drt.sizeDelta = new Vector2(160, 160); drt.anchoredPosition = Vector2.zero;
+
+        // 3D Dice Graphic
+        var diceBody = diceGO.AddComponent<Image>(); 
+        diceBody.sprite = diceArts[5]; // Default to showing face 6
+        diceBody.preserveAspect = true;
+        
+        // Soft drop shadow to anchor it nicely
+        var shadow = diceGO.AddComponent<Shadow>();
+        shadow.effectDistance = new Vector2(6, -6);
+        shadow.effectColor = new Color(0, 0, 0, 0.5f);
+
+        dc = diceGO.AddComponent<DiceController>(); 
+        dc.diceRect = drt;
+        dc.diceFaces = diceArts;
+    }
+
+
     // ── Canvas factory ──
     static GameObject MakeCanvas(string name, int sortOrder)
     {
         var g = new GameObject(name, typeof(RectTransform));
         var can = g.AddComponent<Canvas>(); can.renderMode = RenderMode.ScreenSpaceOverlay; can.sortingOrder = sortOrder;
         var cs = g.AddComponent<CanvasScaler>(); cs.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        cs.referenceResolution = new Vector2(1080, 1920); cs.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight; cs.matchWidthOrHeight = 0.5f;
+        cs.referenceResolution = new Vector2(1080, 1920); 
+        // MatchWidthOrHeight = 0 means it will perfectly scale to fit the 1080 width on ANY device
+        // This ensures the 1050px board never gets cut off on tall (18:9, 19:9) screens.
+        cs.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight; cs.matchWidthOrHeight = 0f;
         g.AddComponent<GraphicRaycaster>();
         return g;
     }
