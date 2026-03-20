@@ -6,10 +6,74 @@ using System.Collections.Generic;
 
 public class LudoSetupTool : EditorWindow
 {
-    [MenuItem("Ludo/Magic One-Click Setup (RESETS GAME)")]
+    // [MenuItem("Ludo/Magic One-Click Setup (RESETS GAME)")]
     public static void ShowWindow() => SetupGame();
 
-    [MenuItem("Ludo/Add Zooming Backgrounds (Safe)")]
+    // ─── SAFE TARGETED TOOLS ────────────────────────────────────────────────
+    // These NEVER reset the whole scene. They only touch the specific element.
+
+    // [MenuItem("Ludo/Safe - Update Game Background Only")]
+    public static void UpdateGameBgOnly()
+    {
+        var bgArt = TryLoadSprite("Assets/Art/bgb-img.png");
+        var ludoCan = GameObject.Find("LudoCanvas");
+        if (ludoCan == null) { Debug.LogError("LudoCanvas not found!"); return; }
+
+        var bgLayer = ludoCan.transform.Find("BGLayer");
+        if (bgLayer == null) bgLayer = MakeRT("BGLayer", ludoCan.transform).transform;
+
+        var bgGO = bgLayer.Find("BG");
+        if (bgGO == null) bgGO = MakeRT("BG", bgLayer).transform;
+
+        // Stretch to fill
+        Stretch(bgGO.GetComponent<RectTransform>());
+        bgLayer.SetAsFirstSibling();
+
+        var img = bgGO.GetComponent<Image>() ?? bgGO.gameObject.AddComponent<Image>();
+        img.sprite = bgArt;
+
+        // Remove old, add correct ARF
+        var oldArf = bgGO.GetComponent<AspectRatioFitter>();
+        if (oldArf) Object.DestroyImmediate(oldArf);
+        var arf = bgGO.gameObject.AddComponent<AspectRatioFitter>();
+        arf.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+        if (bgArt != null) arf.aspectRatio = (float)bgArt.texture.width / bgArt.texture.height;
+
+        Debug.Log("✅ Game background updated to bgb-img (EnvelopeParent) safely!");
+    }
+
+    // [MenuItem("Ludo/Safe - Update Menu Background Only")]
+    public static void UpdateMenuBgOnly()
+    {
+        var menuArt = TryLoadSprite("Assets/Art/menu-bg.png");
+        var menuCan = GameObject.Find("MenuCanvas");
+        if (menuCan == null) { Debug.LogError("MenuCanvas not found!"); return; }
+
+        var menuRoot = menuCan.transform.Find("MenuRoot");
+        if (menuRoot == null) { Debug.LogError("MenuRoot not found!"); return; }
+
+        var bgLayer = menuRoot.Find("BGLayer");
+        if (bgLayer == null) bgLayer = MakeRT("BGLayer", menuRoot).transform;
+
+        var bgGO = bgLayer.Find("BG");
+        if (bgGO == null) bgGO = MakeRT("BG", bgLayer).transform;
+
+        Stretch(bgGO.GetComponent<RectTransform>());
+        bgLayer.SetAsFirstSibling();
+
+        var img = bgGO.GetComponent<Image>() ?? bgGO.gameObject.AddComponent<Image>();
+        img.sprite = menuArt;
+
+        var oldArf = bgGO.GetComponent<AspectRatioFitter>();
+        if (oldArf) Object.DestroyImmediate(oldArf);
+        var arf = bgGO.gameObject.AddComponent<AspectRatioFitter>();
+        arf.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+        if (menuArt != null) arf.aspectRatio = (float)menuArt.texture.width / menuArt.texture.height;
+
+        Debug.Log("✅ Menu background updated (EnvelopeParent) safely!");
+    }
+
+    // [MenuItem("Ludo/Add Zooming Backgrounds (Safe)")]
     public static void AddZoomingBackgroundsOnly()
     {
         var menuArt = TryLoadSprite("Assets/Art/menu-bg.png");
@@ -56,7 +120,7 @@ public class LudoSetupTool : EditorWindow
         Debug.Log("✅ Added zooming backgrounds (Envelope Parent) safely to both Menus!");
     }
 
-    [MenuItem("Ludo/Apply 3D Dice (Safe)")]
+    // [MenuItem("Ludo/Apply 3D Dice (Safe)")]
     public static void Apply3DDiceOnly()
     {
         var diceArts = new Sprite[6];
