@@ -12,6 +12,95 @@ public class LudoSetupTool : EditorWindow
     // ─── SAFE TARGETED TOOLS ────────────────────────────────────────────────
     // These NEVER reset the whole scene. They only touch the specific element.
 
+    [MenuItem("Ludo/Safe - Redesign Pawns")]
+    public static void RedesignPawns()
+    {
+        knob  = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
+
+        Color[] pc = { Red(), Green(), Yellow(), Blue() };
+
+        // Find token root — must search inactive objects because LudoCanvas is inactive in editor
+        Transform tokensTrans = null;
+        foreach (var go in Resources.FindObjectsOfTypeAll<GameObject>())
+        {
+            if (go.name == "Tokens" && go.scene.IsValid()) { tokensTrans = go.transform; break; }
+        }
+        if (tokensTrans == null) { Debug.LogError("'Tokens' GameObject not found in scene! Run Magic Setup first."); return; }
+        var tokensGO = tokensTrans.gameObject;
+
+        int rebuilt = 0;
+        for (int p = 0; p < 4; p++)
+        for (int t = 0; t < 4; t++)
+        {
+            var tokT = tokensGO.transform.Find($"Tok_{p}_{t}");
+            if (tokT == null) continue;
+            var tok = tokT.gameObject;
+
+            // ── Clear ALL existing child visuals (keep only TokenController & RectTransform) ──
+            for (int ci = tok.transform.childCount - 1; ci >= 0; ci--)
+                Object.DestroyImmediate(tok.transform.GetChild(ci).gameObject);
+
+            // Remove old Shadow on root
+            var oldSdw = tok.GetComponent<Shadow>(); if (oldSdw) Object.DestroyImmediate(oldSdw);
+
+            // TokenController uses IPointerClickHandler on this root — so the ROOT needs
+            // a raycastTarget=true Image. We reuse/add one here, fully transparent.
+            var rootImg = tok.GetComponent<Image>() ?? tok.AddComponent<Image>();
+            rootImg.sprite = knob;
+            rootImg.color  = Color.clear;       // invisible but hittable
+            rootImg.raycastTarget = true;
+
+            // Make root a bare RectTransform container
+            var tokRt = tok.GetComponent<RectTransform>();
+            tokRt.sizeDelta = new Vector2(90, 90);
+
+
+            Color col = pc[p];
+            Color dark  = new Color(col.r * 0.32f, col.g * 0.32f, col.b * 0.32f, 1f);
+            Color mid   = new Color(col.r * 0.75f, col.g * 0.75f, col.b * 0.75f, 1f);
+            Color bright= new Color(
+                Mathf.Min(col.r * 1.35f + 0.1f, 1f),
+                Mathf.Min(col.g * 1.35f + 0.1f, 1f),
+                Mathf.Min(col.b * 1.35f + 0.1f, 1f), 1f);
+
+            // ── Layer 1: Drop shadow ellipse (dark, slightly larger, offset down) ──
+            MakePawnLayer(tok.transform, "Shadow",  knob, new Vector2(0, -7), new Vector2(82, 32), new Color(0,0,0,0.45f));
+
+            // ── Layer 2: Base ring (dark colour ring = bottom "rim" of dome) ──
+            MakePawnLayer(tok.transform, "BaseRing", knob, new Vector2(0, 0),  new Vector2(82, 82), dark);
+
+            // ── Layer 3: Dome body (player colour) ──
+            MakePawnLayer(tok.transform, "Dome",     knob, new Vector2(0, 5),  new Vector2(72, 72), col);
+
+            // ── Layer 4: Inner highlight (lighter, offset up-left to fake lighting) ──
+            MakePawnLayer(tok.transform, "HiInner",  knob, new Vector2(-6, 10), new Vector2(48, 48), mid);
+
+            // ── Layer 5: Bright highlight small circle (top-left specular glint) ──
+            MakePawnLayer(tok.transform, "Glint",    knob, new Vector2(-14, 18), new Vector2(22, 22), new Color(1,1,1,0.75f));
+
+            rebuilt++;
+            EditorUtility.SetDirty(tok);
+
+        }
+        Debug.Log($"✅ Redesigned {rebuilt} pawns to premium 3D dome look!");
+    }
+
+    // Helper: make a child Image layer on a token
+    static GameObject MakePawnLayer(Transform parent, string name, Sprite spr, Vector2 offset, Vector2 size, Color col)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = offset;
+        rt.sizeDelta = size;
+        var img = go.AddComponent<Image>();
+        img.sprite = spr;
+        img.color = col;
+        img.raycastTarget = false;
+        return go;
+    }
+
     [MenuItem("Ludo/Safe - Redesign Player Profiles")]
     public static void RedesignPlayerProfiles()
     {
