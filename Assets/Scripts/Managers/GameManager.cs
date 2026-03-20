@@ -433,13 +433,12 @@ public class GameManager : MonoBehaviour
 
     void ApplyStackingOffsets()
     {
-        // Pre-computed compact offsets so stacked pawns stay inside their tile.
-        // Up to 4 pawns on the same tile, each shifted by at most ±11 pixels.
+        // Tighter offsets for 90x90 pawns on 70x70 tiles
         Vector3[][] stackLayouts = {
-            new Vector3[]{ Vector3.zero },                                                                        // 1 pawn
-            new Vector3[]{ new Vector3(-10, 8, 0),  new Vector3(10, -8, 0) },                                   // 2 pawns
-            new Vector3[]{ new Vector3(-10, 10, 0), new Vector3(10, 10, 0),  new Vector3(0, -10, 0) },          // 3 pawns
-            new Vector3[]{ new Vector3(-10, 9, 0),  new Vector3(10, 9, 0),   new Vector3(-10,-9,0), new Vector3(10,-9,0) }, // 4 pawns
+            new Vector3[]{ Vector3.zero },                                                                       
+            new Vector3[]{ new Vector3(-12, 10, 0),  new Vector3(12, -10, 0) },                                  
+            new Vector3[]{ new Vector3(-14, 12, 0), new Vector3(14, 12, 0),  new Vector3(0, -14, 0) },         
+            new Vector3[]{ new Vector3(-14, 14, 0),  new Vector3(14, 14, 0),   new Vector3(-14,-14,0), new Vector3(14,-14,0) },
         };
 
         var groups = new Dictionary<Vector3, List<(string,int)>>();
@@ -462,7 +461,8 @@ public class GameManager : MonoBehaviour
                 if (tok) {
                     var rt = tok.GetComponent<RectTransform>();
                     if (count > 1) {
-                        rt.localScale = Vector3.one * 0.82f;
+                        float scl = count == 2 ? 0.6f : 0.45f;
+                        rt.localScale = Vector3.one * scl;
                         tok.transform.position = GetPath(c)[GetStepVal(c,idx)-1].transform.position + offsets[Mathf.Min(i, offsets.Length-1)];
                         tok.transform.SetAsLastSibling();
                     } else {
@@ -531,7 +531,78 @@ public class GameManager : MonoBehaviour
 
     void CheckWin(string c) { 
         int score = c=="RED"?totalRedHome : c=="GREEN"?totalGreenHome : c=="YELLOW"?totalYellHome : totalBlueHome;
-        if(score>=4){ playerTurn="NONE"; } 
+        if(score>=4 && playerTurn != "NONE"){ 
+            playerTurn="NONE"; 
+            ShowWinPopup(c);
+        } 
+    }
+
+    void ShowWinPopup(string winnerColor)
+    {
+        // Stop background interactions
+        if(fullScreenRollButton) { fullScreenRollButton.interactable=false; fullScreenRollButton.GetComponent<Image>().raycastTarget=false; }
+        
+        var canvas = GameObject.Find("LudoCanvas");
+        if(canvas == null) return;
+        
+        var popup = new GameObject("WinPopup", typeof(RectTransform));
+        popup.transform.SetParent(canvas.transform, false);
+        var rt = popup.GetComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.sizeDelta = Vector2.zero; rt.anchoredPosition = Vector2.zero;
+        
+        var bg = popup.AddComponent<Image>();
+        bg.color = new Color(0,0,0,0.85f);
+        
+        var txtGO = new GameObject("WinText", typeof(RectTransform));
+        txtGO.transform.SetParent(popup.transform, false);
+        var txtRt = txtGO.GetComponent<RectTransform>();
+        txtRt.anchoredPosition = new Vector2(0, 80);
+        txtRt.sizeDelta = new Vector2(900, 200);
+        var txt = txtGO.AddComponent<TextMeshProUGUI>();
+        
+        string pName = winnerColor;
+        int idx = GetColorIndex(winnerColor);
+        if (profileNameLabels != null && idx >= 0 && idx < profileNameLabels.Length && profileNameLabels[idx] != null) 
+            pName = profileNameLabels[idx].text;
+            
+        txt.text = $"{pName} Wins!";
+        txt.fontSize = 90;
+        txt.fontStyle = FontStyles.Bold;
+        txt.alignment = TextAlignmentOptions.Center;
+        
+        // Match winner's physical color
+        Color cCol = winnerColor=="RED"?new Color(0.9f,0.2f,0.2f): winnerColor=="GREEN"?new Color(0.2f,0.8f,0.2f): winnerColor=="YELLOW"?new Color(0.9f,0.8f,0.1f): new Color(0.2f,0.5f,0.9f);
+        txt.color = cCol;
+        
+        // Main Menu Button
+        var btnGO = new GameObject("BtnMenu", typeof(RectTransform));
+        btnGO.transform.SetParent(popup.transform, false);
+        var btnRt = btnGO.GetComponent<RectTransform>();
+        btnRt.anchoredPosition = new Vector2(0, -100);
+        btnRt.sizeDelta = new Vector2(350, 90);
+        var btnImg = btnGO.AddComponent<Image>();
+        btnImg.color = new Color(0.2f, 0.2f, 0.2f);
+        var btn = btnGO.AddComponent<Button>();
+        
+        btn.onClick.AddListener(() => {
+            Object.Destroy(popup);
+            var mmm = Object.FindObjectOfType<MainMenuManager>(true);
+            if(mmm) mmm.ReturnToMenu();
+        });
+        
+        var btnTxtGO = new GameObject("Text", typeof(RectTransform));
+        btnTxtGO.transform.SetParent(btnGO.transform, false);
+        var btnTxtRt = btnTxtGO.GetComponent<RectTransform>();
+        btnTxtRt.anchorMin = Vector2.zero; btnTxtRt.anchorMax = Vector2.one; btnTxtRt.sizeDelta = Vector2.zero;
+        var btnTxt = btnTxtGO.AddComponent<TextMeshProUGUI>();
+        btnTxt.text = "Return to Main Menu";
+        btnTxt.fontSize = 32;
+        btnTxt.fontStyle = FontStyles.Bold;
+        btnTxt.alignment = TextAlignmentOptions.Center;
+        btnTxt.color = Color.white;
+        
+        // Simple bounce animation
+        popup.AddComponent<PopupBouncer>();
     }
 
     List<GameObject> GetPath(string c) => c=="RED"? redMovementBlocks : c=="GREEN"? greenMovementBlocks : c=="YELLOW"? yellowMovementBlocks : blueMovementBlocks;
@@ -574,5 +645,17 @@ public class GameManager : MonoBehaviour
             foreach(var t in GetAllTokenObjects(c)) 
                 if(t && t.GetComponent<RectTransform>()) 
                     t.GetComponent<RectTransform>().localScale = Vector3.one;
+    }
+}
+
+public class PopupBouncer : MonoBehaviour {
+    System.Collections.IEnumerator Start() {
+        Vector3 orig = transform.localScale;
+        transform.localScale = Vector3.zero;
+        float t=0, d=0.3f;
+        while(t<d) { transform.localScale = Vector3.Lerp(Vector3.zero, orig * 1.1f, t/d); t+=Time.deltaTime; yield return null; }
+        t=0; d=0.15f;
+        while(t<d) { transform.localScale = Vector3.Lerp(orig * 1.1f, orig, t/d); t+=Time.deltaTime; yield return null; }
+        transform.localScale = orig;
     }
 }

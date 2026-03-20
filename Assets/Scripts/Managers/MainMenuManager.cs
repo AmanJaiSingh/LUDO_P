@@ -73,7 +73,7 @@ public class MainMenuManager : MonoBehaviour
         // --- Quit ---
         AddJuice(btnQuitTopLeft, ShowQuitPopup);
         AddJuice(btnQuitNo, HideQuitPopup);
-        AddJuice(btnQuitYes, ConfirmQuit);
+        AddJuice(btnQuitYes, ReturnToMenu);
 
         if (toggleRed) toggleRed.onValueChanged.AddListener(delegate { Check3PlayerSelection(); });
         if (toggleGreen) toggleGreen.onValueChanged.AddListener(delegate { Check3PlayerSelection(); });
@@ -209,7 +209,7 @@ public class MainMenuManager : MonoBehaviour
 
     private void ShowQuitPopup() { if (popupQuit) popupQuit.SetActive(true); }
     private void HideQuitPopup() { if (popupQuit) popupQuit.SetActive(false); }
-    private void ConfirmQuit()
+    public void ReturnToMenu()
     {
         HideQuitPopup();
         // Wipe ALL game state (dice, coroutines, tokens, turn) before returning to menu
