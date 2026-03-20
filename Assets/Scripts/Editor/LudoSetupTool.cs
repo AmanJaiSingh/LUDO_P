@@ -12,6 +12,56 @@ public class LudoSetupTool : EditorWindow
     // ─── SAFE TARGETED TOOLS ────────────────────────────────────────────────
     // These NEVER reset the whole scene. They only touch the specific element.
 
+    [MenuItem("Ludo/Safe - Upgrade All Other Panels (2P / Vs AI)")]
+    public static void UpgradePanels()
+    {
+        knob  = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
+        uiSpr = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+        Color[] pc = { Red(), Green(), Yellow(), Blue() };
+
+        var mmm = Object.FindObjectOfType<MainMenuManager>(true);
+        if(!mmm) return;
+
+        // --- 1. Upgrade Vs Computer Options ---
+        if (mmm.panelVsCompColor) {
+            var p = mmm.panelVsCompColor.transform;
+            if(p.Find("Btn_C_R")) Object.DestroyImmediate(p.Find("Btn_C_R").gameObject);
+            if(p.Find("Btn_C_G")) Object.DestroyImmediate(p.Find("Btn_C_G").gameObject);
+            if(p.Find("Btn_C_Y")) Object.DestroyImmediate(p.Find("Btn_C_Y").gameObject);
+            if(p.Find("Btn_C_B")) Object.DestroyImmediate(p.Find("Btn_C_B").gameObject);
+            
+            mmm.btnCompRed    = MakePawnSquareBtn("Btn_C_R", p, new Vector2(-160,  60), pc[0]);
+            mmm.btnCompGreen  = MakePawnSquareBtn("Btn_C_G", p, new Vector2( 160,  60), pc[1]);
+            mmm.btnCompYellow = MakePawnSquareBtn("Btn_C_Y", p, new Vector2(-160, -280), pc[2]);
+            mmm.btnCompBlue   = MakePawnSquareBtn("Btn_C_B", p, new Vector2( 160, -280), pc[3]);
+        }
+
+        // --- 2. Upgrade 2-Player Options ---
+        if (mmm.panel2PlayerOptions) {
+            var p = mmm.panel2PlayerOptions.transform;
+            if(p.Find("Btn_RY")) Object.DestroyImmediate(p.Find("Btn_RY").gameObject);
+            if(p.Find("Btn_GB")) Object.DestroyImmediate(p.Find("Btn_GB").gameObject);
+            var back = p.Find("Btn_Back2P");
+            if (back) back.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -320); // shift back down
+
+            mmm.btnRedVsYellow = MakeVersusBtn("Btn_RY", p, "VS", new Vector2(0, 120), pc[0], pc[2]);
+            mmm.btnGreenVsBlue = MakeVersusBtn("Btn_GB", p, "VS", new Vector2(0, -80), pc[1], pc[3]);
+        }
+        
+        // --- 3. Fix 3-Player Spacing ---
+        if (mmm.panel3PlayerOptions) {
+            var pT = mmm.panel3PlayerOptions.transform;
+            var txt = pT.Find("Txt"); if(txt) txt.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, 260); // shift title up
+            var togY = pT.Find("Tog_Y"); if(togY) togY.GetComponent<RectTransform>().anchoredPosition = new Vector2(-180, -200); // separate rows
+            var togB = pT.Find("Tog_B"); if(togB) togB.GetComponent<RectTransform>().anchoredPosition = new Vector2( 180, -200);
+            var stBtn = pT.Find("Btn_Start3"); if(stBtn) stBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -400); // push buttons down
+            var bkBtn = pT.Find("Btn_Back3P"); if(bkBtn) bkBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -560);
+        }
+
+        EditorUtility.SetDirty(mmm.gameObject);
+        Debug.Log("✅ Upgraded 2P and Vs AI panels to use 3D Pawns! Fixed 3P overlap issue.");
+    }
+
     [MenuItem("Ludo/Safe - Redesign Pawns")]
     public static void RedesignPawns()
     {
@@ -593,13 +643,13 @@ public class LudoSetupTool : EditorWindow
         tComp.fontSize = 50; tComp.alignment = TextAlignmentOptions.Center; tComp.fontStyle = FontStyles.Bold; tComp.color = Color.white;
 
         // Big color squares for picking color
-        mmm.btnCompRed    = MakeSquareColorBtn("Btn_C_R", pComp.transform, "RED",    new Vector2(-150,  60), pc[0]);
-        mmm.btnCompGreen  = MakeSquareColorBtn("Btn_C_G", pComp.transform, "GREEN",  new Vector2( 150,  60), pc[1]);
-        mmm.btnCompYellow = MakeSquareColorBtn("Btn_C_Y", pComp.transform, "YELLOW", new Vector2(-150, -220), pc[2]);
-        mmm.btnCompBlue   = MakeSquareColorBtn("Btn_C_B", pComp.transform, "BLUE",   new Vector2( 150, -220), pc[3]);
+        mmm.btnCompRed    = MakePawnSquareBtn("Btn_C_R", pComp.transform, new Vector2(-160,  60),  pc[0]);
+        mmm.btnCompGreen  = MakePawnSquareBtn("Btn_C_G", pComp.transform, new Vector2( 160,  60),  pc[1]);
+        mmm.btnCompYellow = MakePawnSquareBtn("Btn_C_Y", pComp.transform, new Vector2(-160, -280), pc[2]);
+        mmm.btnCompBlue   = MakePawnSquareBtn("Btn_C_B", pComp.transform, new Vector2( 160, -280), pc[3]);
         
-        mmm.btnBackFromCompColor = MakeGoldBtn("Btn_BackComp", pComp.transform, "← BACK", new Vector2(0, -420));
-        mmm.btnBackFromCompColor.GetComponent<RectTransform>().sizeDelta = new Vector2(680, 100); // smaller back button
+        mmm.btnBackFromCompColor = MakeGoldBtn("Btn_BackComp", pComp.transform, "← BACK", new Vector2(0, -480));
+        mmm.btnBackFromCompColor.GetComponent<RectTransform>().sizeDelta = new Vector2(680, 100);
 
         // --- Player Count Panel (Pass N Play) ---
         var pCount = MakeRT("Panel_Count", menuRoot.transform);
@@ -617,9 +667,9 @@ public class LudoSetupTool : EditorWindow
         p2P.GetComponent<RectTransform>().anchorMin = p2P.GetComponent<RectTransform>().anchorMax = new Vector2(0.5f, 0.5f);
         p2P.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -50);
         mmm.panel2PlayerOptions = p2P;
-        mmm.btnRedVsYellow = MakeColorBtn("Btn_RY", p2P.transform, "RED vs YELLOW", new Vector2(0, 120), Red());
-        mmm.btnGreenVsBlue = MakeColorBtn("Btn_GB", p2P.transform, "GREEN vs BLUE", new Vector2(0, -60), Green());
-        mmm.btnBackFrom2P  = MakeGoldBtn("Btn_Back2P", p2P.transform, "← BACK", new Vector2(0, -240));
+        mmm.btnRedVsYellow = MakeVersusBtn("Btn_RY", p2P.transform, "VS", new Vector2(0, 120), pc[0], pc[2]);
+        mmm.btnGreenVsBlue = MakeVersusBtn("Btn_GB", p2P.transform, "VS", new Vector2(0, -80), pc[1], pc[3]);
+        mmm.btnBackFrom2P  = MakeGoldBtn("Btn_Back2P", p2P.transform, "← BACK", new Vector2(0, -320));
 
         // --- 3P Panel ---
         var p3P = MakeRT("Panel_3P", menuRoot.transform);
@@ -633,12 +683,12 @@ public class LudoSetupTool : EditorWindow
         var t3 = txt3.AddComponent<TextMeshProUGUI>(); t3.text = "SELECT ANY 3 COLORS";
         t3.fontSize = 50; t3.alignment = TextAlignmentOptions.Center; t3.fontStyle = FontStyles.Bold; t3.color = Color.white;
 
-        mmm.toggleRed    = MakeToggle("Tog_R", p3P.transform, "RED",    new Vector2(-220,  80), pc[0]);
-        mmm.toggleGreen  = MakeToggle("Tog_G", p3P.transform, "GREEN",  new Vector2( 220,  80), pc[1]);
-        mmm.toggleYellow = MakeToggle("Tog_Y", p3P.transform, "YELLOW", new Vector2(-220, -80), pc[2]);
-        mmm.toggleBlue   = MakeToggle("Tog_B", p3P.transform, "BLUE",   new Vector2( 220, -80), pc[3]);
-        mmm.btnStart3Player = MakeGoldBtn("Btn_Start3", p3P.transform, "START GAME ▶", new Vector2(0, -260));
-        mmm.btnBackFrom3P   = MakeGoldBtn("Btn_Back3P", p3P.transform, "← BACK",       new Vector2(0, -420));
+        mmm.toggleRed    = MakeToggle("Tog_R", p3P.transform, "", new Vector2(-180,  60), pc[0]);
+        mmm.toggleGreen  = MakeToggle("Tog_G", p3P.transform, "", new Vector2( 180,  60), pc[1]);
+        mmm.toggleYellow = MakeToggle("Tog_Y", p3P.transform, "", new Vector2(-180, -200), pc[2]);
+        mmm.toggleBlue   = MakeToggle("Tog_B", p3P.transform, "", new Vector2( 180, -200), pc[3]);
+        mmm.btnStart3Player = MakeGoldBtn("Btn_Start3", p3P.transform, "START GAME ▶", new Vector2(0, -400));
+        mmm.btnBackFrom3P   = MakeGoldBtn("Btn_Back3P", p3P.transform, "← BACK",       new Vector2(0, -560));
 
         pComp.SetActive(false); pCount.SetActive(false); p2P.SetActive(false); p3P.SetActive(false);
 
@@ -722,40 +772,81 @@ public class LudoSetupTool : EditorWindow
         return g.AddComponent<Button>();
     }
 
-    // New helper for square color selection buttons
-    static Button MakeSquareColorBtn(string n, Transform p, string text, Vector2 pos, Color c)
+    // For the Vs Computer panel
+    static Button MakePawnSquareBtn(string n, Transform p, Vector2 pos, Color c)
     {
-        var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(260, 260); // huge square
-        var bg = g.AddComponent<Image>(); bg.sprite = uiSpr; bg.type = Image.Type.Sliced; bg.color = c * 0.75f;
+        var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(250, 250);
+        var bg = g.AddComponent<Image>(); bg.sprite = uiSpr; bg.type = Image.Type.Sliced; bg.color = new Color(0.08f, 0.12f, 0.22f, 0.8f);
+        
+        Color dark = new Color(c.r*0.32f, c.g*0.32f, c.b*0.32f, 1f);
+        Color mid  = new Color(c.r*0.75f, c.g*0.75f, c.b*0.75f, 1f);
+        MakePawnLayer(g.transform, "Shadow", knob, new Vector2(0, -12), new Vector2(170, 50), new Color(0,0,0,0.5f));
+        MakePawnLayer(g.transform, "BaseRing", knob, new Vector2(0, -5), new Vector2(160, 160), dark);
+        MakePawnLayer(g.transform, "Dome", knob, new Vector2(0, 5), new Vector2(140, 140), c);
+        MakePawnLayer(g.transform, "HiInner", knob, new Vector2(-10, 15), new Vector2(90, 90), mid);
+        MakePawnLayer(g.transform, "Glint", knob, new Vector2(-22, 28), new Vector2(40, 40), new Color(1,1,1,0.8f));
+
+        return g.AddComponent<Button>();
+    }
+
+    // For the 2P Matchup panel (e.g., Red vs Yellow)
+    static Button MakeVersusBtn(string n, Transform p, string text, Vector2 pos, Color c1, Color c2)
+    {
+        var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(680, 180);
+        var bg = g.AddComponent<Image>(); bg.sprite = uiSpr; bg.type = Image.Type.Sliced; bg.color = new Color(0.08f, 0.12f, 0.2f, 0.95f);
         g.AddComponent<Shadow>().effectDistance = new Vector2(0, -6); g.GetComponent<Shadow>().effectColor = new Color(0,0,0,0.5f);
         
-        var rim = MakeRT("Rim", g.transform); Stretch(rim.GetComponent<RectTransform>());
-        rim.GetComponent<RectTransform>().offsetMin = new Vector2(-5, -5); rim.GetComponent<RectTransform>().offsetMax = new Vector2(5, 5);
-        rim.AddComponent<Image>().sprite = uiSpr; rim.GetComponent<Image>().type = Image.Type.Sliced; rim.GetComponent<Image>().color = c;
-        rim.transform.SetAsFirstSibling();
-        
+        // Left pawn (c1)
+        var left = MakeRT("LeftPawn", g.transform); left.GetComponent<RectTransform>().anchoredPosition = new Vector2(-200, 0);
+        Color d1 = new Color(c1.r*0.32f, c1.g*0.32f, c1.b*0.32f, 1f); Color m1 = new Color(c1.r*0.75f, c1.g*0.75f, c1.b*0.75f, 1f);
+        MakePawnLayer(left.transform, "Shadow", knob, new Vector2(0, -8), new Vector2(120, 35), new Color(0,0,0,0.5f));
+        MakePawnLayer(left.transform, "Base", knob, new Vector2(0,-3), new Vector2(110,110), d1);
+        MakePawnLayer(left.transform, "Dome", knob, new Vector2(0,3), new Vector2(95,95), c1);
+        MakePawnLayer(left.transform, "Hi", knob, new Vector2(-8,10), new Vector2(60,60), m1);
+        MakePawnLayer(left.transform, "Glint", knob, new Vector2(-15,20), new Vector2(25,25), Color.white);
+
+        // Right pawn (c2)
+        var right = MakeRT("RightPawn", g.transform); right.GetComponent<RectTransform>().anchoredPosition = new Vector2(200, 0);
+        Color d2 = new Color(c2.r*0.32f, c2.g*0.32f, c2.b*0.32f, 1f); Color m2 = new Color(c2.r*0.75f, c2.g*0.75f, c2.b*0.75f, 1f);
+        MakePawnLayer(right.transform, "Shadow", knob, new Vector2(0, -8), new Vector2(120, 35), new Color(0,0,0,0.5f));
+        MakePawnLayer(right.transform, "Base", knob, new Vector2(0,-3), new Vector2(110,110), d2);
+        MakePawnLayer(right.transform, "Dome", knob, new Vector2(0,3), new Vector2(95,95), c2);
+        MakePawnLayer(right.transform, "Hi", knob, new Vector2(-8,10), new Vector2(60,60), m2);
+        MakePawnLayer(right.transform, "Glint", knob, new Vector2(-15,20), new Vector2(25,25), Color.white);
+
+        // VS Text
         var t = MakeRT("Text", g.transform); Stretch(t.GetComponent<RectTransform>());
-        var txt = t.AddComponent<TextMeshProUGUI>(); txt.text = text; txt.fontSize = 52;
-        txt.alignment = TextAlignmentOptions.Center; txt.fontStyle = FontStyles.Bold; txt.color = Color.white;
+        var txt = t.AddComponent<TextMeshProUGUI>(); txt.text = text; txt.fontSize = 80;
+        txt.alignment = TextAlignmentOptions.Center; txt.fontStyle = FontStyles.Bold; txt.color = new Color(1, 0.84f, 0);
         t.AddComponent<Shadow>().effectDistance = new Vector2(2, -2);
+        
         return g.AddComponent<Button>();
     }
 
     static Toggle MakeToggle(string n, Transform p, string text, Vector2 pos, Color c)
     {
-        var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(360, 110);
-        g.AddComponent<Image>().sprite = uiSpr; g.GetComponent<Image>().type = Image.Type.Sliced; g.GetComponent<Image>().color = new Color(1,1,1,0.15f);
+        var g = MakeRT(n, p); var r = g.GetComponent<RectTransform>(); r.anchoredPosition = pos; r.sizeDelta = new Vector2(230, 230);
+        g.AddComponent<Image>().sprite = uiSpr; g.GetComponent<Image>().type = Image.Type.Sliced; g.GetComponent<Image>().color = new Color(0.08f, 0.12f, 0.22f, 0.8f);
         var tog = g.AddComponent<Toggle>();
-        var bg = MakeRT("BG", g.transform); var bgR = bg.GetComponent<RectTransform>(); Stretch(bgR);
-        bgR.offsetMin = new Vector2(4, 4); bgR.offsetMax = new Vector2(-4, -4);
-        bg.AddComponent<Image>().sprite = uiSpr; bg.GetComponent<Image>().type = Image.Type.Sliced; bg.GetComponent<Image>().color = new Color(0.05f, 0.08f, 0.14f);
-        var ck = MakeRT("Check", g.transform); var ckR = ck.GetComponent<RectTransform>();
-        ckR.anchorMin = ckR.anchorMax = ckR.pivot = new Vector2(0, 0.5f); ckR.anchoredPosition = new Vector2(55, 0); ckR.sizeDelta = new Vector2(60, 60);
-        var cImg = ck.AddComponent<Image>(); cImg.sprite = knob; cImg.color = c;
+        
+        // 3D Pawn visual inside button
+        Color dark = new Color(c.r*0.32f, c.g*0.32f, c.b*0.32f, 1f);
+        Color mid  = new Color(c.r*0.75f, c.g*0.75f, c.b*0.75f, 1f);
+        MakePawnLayer(g.transform, "Shadow", knob, new Vector2(0, -12), new Vector2(160, 50), new Color(0,0,0,0.5f));
+        MakePawnLayer(g.transform, "BaseRing", knob, new Vector2(0, -5), new Vector2(150, 150), dark);
+        MakePawnLayer(g.transform, "Dome", knob, new Vector2(0, 5), new Vector2(130, 130), c);
+        MakePawnLayer(g.transform, "HiInner", knob, new Vector2(-10, 15), new Vector2(85, 85), mid);
+        MakePawnLayer(g.transform, "Glint", knob, new Vector2(-22, 28), new Vector2(35, 35), new Color(1,1,1,0.8f));
+
+        // Green Selection Dot
+        var ck = MakeRT("CheckBG", g.transform); var ckR = ck.GetComponent<RectTransform>();
+        ckR.anchorMin = ckR.anchorMax = ckR.pivot = new Vector2(1, 1); ckR.anchoredPosition = new Vector2(20, 20); ckR.sizeDelta = new Vector2(65, 65);
+        ck.AddComponent<Image>().sprite = knob; ck.GetComponent<Image>().color = new Color(0, 0, 0, 0.7f);
+        
+        var ckFill = MakeRT("CheckFill", ck.transform); Stretch(ckFill.GetComponent<RectTransform>());
+        ckFill.GetComponent<RectTransform>().offsetMin = new Vector2(8,8); ckFill.GetComponent<RectTransform>().offsetMax = new Vector2(-8,-8);
+        var cImg = ckFill.AddComponent<Image>(); cImg.sprite = knob; cImg.color = new Color(0.1f, 0.9f, 0.25f); // Bright Green dot
         tog.graphic = cImg;
-        var t = MakeRT("Txt", g.transform); var tR = t.GetComponent<RectTransform>(); Stretch(tR); tR.offsetMin = new Vector2(130, 0);
-        var tT = t.AddComponent<TextMeshProUGUI>(); tT.text = text; tT.color = Color.white; tT.fontSize = 45;
-        tT.alignment = TextAlignmentOptions.Left; tT.fontStyle = FontStyles.Bold;
         return tog;
     }
 
