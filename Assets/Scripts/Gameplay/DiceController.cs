@@ -2,94 +2,71 @@ using UnityEngine;
 using UnityEngine.UI;
 using System.Collections;
 
-/// <summary>
-/// Realistic dice roll animation:
-///   - Fast random flicker that decelerates (like a real die slowing down)
-///   - Scale punch on each face change
-///   - Continuous rotation wobble during roll
-///   - Final bounce + color flash on landing
-/// </summary>
 public class DiceController : MonoBehaviour
 {
     [Header("Dot Images")]
     public Image[] dotImages; // 0=TL,1=TR,2=ML,3=MR,4=BL,5=BR,6=C
 
     [Header("Dice Visual Root")]
-    public RectTransform diceRect; // assigned automatically in Start if null
+    public RectTransform diceRect;
 
-    // ── Internal ────────────────────────────────────────────────────
-    private Vector3  _baseScale    = Vector3.one;
+    private Vector3 _baseScale = Vector3.one;
     private Coroutine _wobble;
+    private Vector2 _startPos;
 
     void Start()
     {
         if (diceRect == null) diceRect = GetComponent<RectTransform>();
         _baseScale = diceRect ? diceRect.localScale : Vector3.one;
+        if(diceRect) _startPos = diceRect.anchoredPosition;
     }
 
-    // ── Public API ──────────────────────────────────────────────────
     public IEnumerator RollDiceAnimation(System.Action<int> onRollComplete)
     {
-        // Try to grab the dice's RectTransform from this component's GO
-        if (diceRect == null)
+        if (diceRect == null) diceRect = GetComponent<RectTransform>();
+        _startPos = diceRect.anchoredPosition;
+
+        // Start High-Velocity Wobble
+        _wobble = StartCoroutine(PremiumWobble());
+
+        float duration = 1.1f;
+        float elapsed = 0;
+        
+        while (elapsed < duration)
         {
-            // Fallback: look for a child called "Dice"
-            var found = GameObject.Find("Dice");
-            if (found) diceRect = found.GetComponent<RectTransform>();
-        }
-        _baseScale = diceRect ? diceRect.localScale : Vector3.one;
-
-        // Start continuous wobble coroutine
-        _wobble = StartCoroutine(WobbleRoutine());
-
-        // ── Face-flicker with deceleration ──────────────────────────
-        // Total roll time ~1.4 s. Start with very fast flips, slow down towards end.
-        float rollDuration = 1.4f;
-        float elapsed      = 0f;
-
-        while (elapsed < rollDuration)
-        {
-            // Interval grows from 0.04 s → 0.22 s using ease-out curve
-            float t        = elapsed / rollDuration;           // 0→1
-            float interval = Mathf.Lerp(0.04f, 0.22f, t * t); // ease-out
-
+            float t = elapsed / duration;
+            // High speed flicker: 0.02s -> 0.18s
+            float interval = Mathf.Lerp(0.022f, 0.18f, t * t); 
+            
             ShowFace(Random.Range(1, 7));
-            PunchScale(0.12f);
-
+            PunchScale(0.15f); // Slightly harder punch
+            
             yield return new WaitForSeconds(interval);
             elapsed += interval;
         }
 
-        // ── Stop wobble ─────────────────────────────────────────────
         StopCoroutine(_wobble);
-
-        // Reset to original position and rotation once roll concludes
-        if (diceRect)
-        {
+        
+        // Snap to center and final result
+        if(diceRect) {
+            diceRect.anchoredPosition = _startPos;
             diceRect.localRotation = Quaternion.identity;
-            // Retrieve startPos from previous WobbleRoutine logic if possible or manually reset (0,30)
-            diceRect.anchoredPosition = new Vector2(0, 30);
         }
 
-        // ── Final result ─────────────────────────────────────────────
-        int finalRoll = Random.Range(1, 7);
-        ShowFace(finalRoll);
+        int result = Random.Range(1, 7);
+        ShowFace(result);
 
-        // Landing bounce
-        yield return StartCoroutine(BounceIn());
+        // Premium Landing Snap
+        yield return StartCoroutine(SnapBounce());
 
-        // Short pause so player can read the result
-        yield return new WaitForSeconds(0.35f);
-
-        onRollComplete?.Invoke(finalRoll);
+        yield return new WaitForSeconds(0.3f);
+        onRollComplete?.Invoke(result);
     }
 
-    // ── Show a face ─────────────────────────────────────────────────
     public void ShowFace(int number)
     {
-        if (dotImages == null || dotImages.Length < 7) return;
+        if (dotImages == null) return;
         foreach (var d in dotImages) if (d) d.enabled = false;
-
         switch (number)
         {
             case 1: En(6); break;
@@ -101,82 +78,48 @@ public class DiceController : MonoBehaviour
         }
     }
 
-    void En(int i) { if (i < dotImages.Length && dotImages[i]) dotImages[i].enabled = true; }
+    void En(int i) { if (i >= 0 && i < dotImages.Length && dotImages[i]) dotImages[i].enabled = true; }
 
-    // ── Continuous rotation wobble while rolling ──────────────────
-    IEnumerator WobbleRoutine()
+    IEnumerator PremiumWobble()
     {
-        float t = 0f;
-        Vector2 startPos = diceRect.anchoredPosition;
+        float t = 0;
         while (true)
         {
-            t += Time.deltaTime * 20f;
+            t += Time.deltaTime * 35f; // Faster rotation
+            float x = Mathf.Sin(t * 0.9f) * 45f;
+            float y = Mathf.Cos(t * 1.1f) * 45f;
+            float z = Mathf.Sin(t * 1.4f) * 60f;
             
-            // Tumbling 3D-like rotation on all axes
-            float xAngle = Mathf.Sin(t * 0.7f) * 35f;
-            float yAngle = Mathf.Cos(t * 0.8f) * 35f;
-            float zAngle = Mathf.Sin(t * 1.1f) * 45f;
-            
-            if (diceRect) 
-            {
-                diceRect.localRotation = Quaternion.Euler(xAngle, yAngle, zAngle);
-                
-                // Jittery bounce-in-place
-                float xOff = Mathf.Sin(t * 2.1f) * 12f;
-                float yOff = Mathf.Abs(Mathf.Cos(t * 1.8f)) * 12f;
-                diceRect.anchoredPosition = startPos + new Vector2(xOff, yOff);
+            if (diceRect) {
+                diceRect.localRotation = Quaternion.Euler(x, y, z);
+                // Random skipping motion
+                float jumpX = Mathf.Sin(t * 2.5f) * 25f;
+                float jumpY = Mathf.Abs(Mathf.Cos(t * 2.2f)) * 30f;
+                diceRect.anchoredPosition = _startPos + new Vector2(jumpX, jumpY);
             }
             yield return null;
         }
     }
 
-    // ── Quick scale punch on each face change ───────────────────────
-    void PunchScale(float amount)
+    void PunchScale(float amt) { if (diceRect) StartCoroutine(Punch(amt)); }
+    IEnumerator Punch(float amt)
     {
-        if (diceRect) StartCoroutine(PunchRoutine(amount));
-    }
-
-    IEnumerator PunchRoutine(float amount)
-    {
-        if (diceRect == null) yield break;
-        float half = 0.04f;
-        // Scale up
-        float e = 0f;
-        while (e < half)
-        {
-            diceRect.localScale = _baseScale * (1f + amount * (e / half));
-            e += Time.deltaTime; yield return null;
-        }
-        // Scale back
-        e = 0f;
-        while (e < half)
-        {
-            diceRect.localScale = _baseScale * (1f + amount * (1f - e / half));
-            e += Time.deltaTime; yield return null;
-        }
+        float d = 0.03f; float e = 0;
+        while(e<d){ diceRect.localScale = _baseScale * (1+(amt*(e/d))); e+=Time.deltaTime; yield return null; }
+        e=0;
+        while(e<d){ diceRect.localScale = _baseScale * (1+(amt*(1-e/d))); e+=Time.deltaTime; yield return null; }
         diceRect.localScale = _baseScale;
     }
 
-    // ── Landing bounce (overshoot then settle) ──────────────────────
-    IEnumerator BounceIn()
+    IEnumerator SnapBounce()
     {
-        if (diceRect == null) yield break;
-
-        float[] keyScales = { 0.5f, 1.18f, 0.92f, 1.07f, 0.97f, 1.0f };
-        float   stepTime  = 0.07f;
-
-        foreach (float s in keyScales)
+        float[] scales = { 0.4f, 1.35f, 0.85f, 1.15f, 0.95f, 1.0f };
+        float step = 0.05f;
+        foreach (float s in scales)
         {
-            float e = 0f;
-            Vector3 from = diceRect.localScale;
-            Vector3 to   = _baseScale * s;
-            while (e < stepTime)
-            {
-                diceRect.localScale = Vector3.Lerp(from, to, e / stepTime);
-                e += Time.deltaTime; yield return null;
-            }
-            diceRect.localScale = to;
+            float e = 0; Vector3 f = diceRect.localScale; Vector3 t = _baseScale * s;
+            while (e < step) { diceRect.localScale = Vector3.Lerp(f, t, e / step); e += Time.deltaTime; yield return null; }
+            diceRect.localScale = t;
         }
-        diceRect.localScale = _baseScale;
     }
 }

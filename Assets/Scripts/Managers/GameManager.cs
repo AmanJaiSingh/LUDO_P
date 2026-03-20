@@ -40,6 +40,7 @@ public class GameManager : MonoBehaviour
 
     private string[] activePlayers = { "RED", "YELLOW" };
     private bool waitingForTokenClick = false;
+    private List<Coroutine> activeGlows = new List<Coroutine>();
 
     void Awake() { Instance = this; }
 
@@ -169,12 +170,28 @@ public class GameManager : MonoBehaviour
         if(instructionText) instructionText.text = "Tap to Roll";
         if(fullScreenRollButton) fullScreenRollButton.GetComponent<Image>().raycastTarget = true;
         
+        foreach(var c in activeGlows) if(c!=null) StopCoroutine(c);
+        activeGlows.Clear();
+
         if(profilePanels!=null) {
             for (int i = 0; i < profilePanels.Length; i++) {
                 if (profilePanels[i] != null && profilePanels[i].gameObject.activeSelf) {
-                    profilePanels[i].color = new Color(1,1,1, playerTurn==GetColorFromIndex(i)?0.7f:0.2f);
+                    bool isTurn = playerTurn == GetColorFromIndex(i);
+                    profilePanels[i].color = new Color(1,1,1, isTurn?0.25f:0.1f);
+                    if(isTurn) activeGlows.Add(StartCoroutine(PulseGlow(profilePanels[i])));
                 }
             }
+        }
+    }
+
+    IEnumerator PulseGlow(Image img)
+    {
+        float t = 0;
+        while(true) {
+            t += Time.deltaTime * 2f;
+            float alpha = 0.25f + Mathf.Sin(t) * 0.15f;
+            img.color = new Color(1, 1, 1, alpha);
+            yield return null;
         }
     }
 
